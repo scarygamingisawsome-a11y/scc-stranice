@@ -92,7 +92,7 @@ a,button{-webkit-tap-highlight-color:transparent}
 .hero-sunce{position:absolute;left:0;top:0;width:0;height:0;will-change:transform;transform:translate(53vw,140svh)}
 .hero-sunce img{position:absolute;left:-450px;top:-402px;width:900px;height:804px;max-width:none}
 .hero-sunce i{position:absolute;left:-392px;top:-368px;width:735px;height:735px;border-radius:50%;background:var(--boja-akcent)}
-.hero-more{position:absolute;inset:auto -4% 0 -4%;height:36%;background:url(assets/more.webp) 50% 0/100% 100%;opacity:.42;-webkit-mask:linear-gradient(transparent,#000 60% 70%,transparent);mask:linear-gradient(transparent,#000 60% 70%,transparent)}
+.hero-more{position:absolute;inset:auto -4% 0 -4%;height:36%;background:url(assets/more.webp) 50% 0/100% 100%;opacity:.42;will-change:opacity;-webkit-mask:linear-gradient(transparent,#000 60% 70%,transparent);mask:linear-gradient(transparent,#000 60% 70%,transparent)}
 /* naslov: crne ivice slova stoje tačno na margini, kao logo, natpis i dugmad; --sir je širina bez klizača (upisuje je hero.js) */
 .hero-ime{--sir:100vw;--osnova:34svh;position:absolute;left:0;right:0;top:max(calc(var(--zaglavlje) + 8px),calc(var(--osnova) - .795em));margin:0;text-align:center;text-indent:-.04em;white-space:nowrap;font:400 min(calc((var(--sir) - 2*var(--rub))*.2327),39.5svh)/.72 var(--pismo-naslov);letter-spacing:-.035em;pointer-events:none}
 .hero-ime i{font-style:normal}
@@ -111,8 +111,11 @@ a,button{-webkit-tap-highlight-color:transparent}
 .hero-zamjena{display:none}
 .hero-platno.sletio{opacity:0;visibility:hidden;transition:opacity .28s,visibility 0s .28s}
 .vrh{transition:background-color .35s,color .35s}
+html{overflow-x:clip}
+.grijanje{position:fixed;left:0;top:0;width:100vw;height:0;opacity:.01;transform:scale(.05);transform-origin:0 0;pointer-events:none;z-index:29;contain:layout style}
 .vrh.nad-scenom{background:transparent;backdrop-filter:none}
-.vrh.na-suncu{color:var(--boja-papir);background:linear-gradient(color-mix(in srgb,var(--boja-akcent) 88%,transparent) 40%,transparent)}
+.vrh::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.01;will-change:opacity;transition:opacity .35s;pointer-events:none;background:linear-gradient(color-mix(in srgb,var(--boja-akcent) 88%,transparent) 40%,transparent)}
+.vrh.na-suncu{color:var(--boja-papir)}.vrh.na-suncu::before{opacity:1}
 .vrh.na-suncu .stapici path{fill:var(--boja-tekst)}
 .vrh.na-suncu .zovi i{background:var(--boja-tekst)}
 .vrh.na-suncu nav a::after{background:var(--boja-papir)}
@@ -126,16 +129,13 @@ a,button{-webkit-tap-highlight-color:transparent}
   .hero-dno{right:auto;gap:22px;bottom:40px}.hero-dno p{font-size:clamp(24px,1.9vw,38px)}
   .hero-korak{font-size:clamp(64px,7.4vw,128px);bottom:40px}.hero-korak.popis{font-size:clamp(46px,5.5vw,96px)}
 }
-@media (max-aspect-ratio:5/8){ /* mobitel uspravno: "Kimo" preko cijele širine, "no" ispod njega, na suncu */
-  .hero-ime{top:max(calc(var(--zaglavlje) + 10px),calc(33svh - 1.515em));font-size:min(calc((var(--sir) - 2*var(--rub))*.3405),18.5svh)}
-  .hero-ime i{display:block}
-  .hero-ime i+i{text-align:right;text-indent:0;padding-right:calc(var(--rub) + .009em)}
+@media (max-aspect-ratio:5/8){ /* mobitel uspravno: naslov ostaje u jednom redu, od margine do margine */
   .hero-dugmad{align-self:stretch}.hero-dugmad .dugme{flex:1 1 auto;min-height:56px}
 }
 
 /* ---------- 1. traka ---------- */
 .traka{position:relative;height:calc(100svh - var(--zaglavlje));min-height:600px;max-height:780px;overflow:hidden;contain:layout paint;user-select:none;-webkit-user-select:none}
-.traka-more{position:absolute;inset:auto -4% 0 -4%;height:44%;background:url(assets/more.webp) 50% 0/100% 100%;opacity:.42;-webkit-mask:linear-gradient(transparent,#000 52% 66%,transparent 98%);mask:linear-gradient(transparent,#000 52% 66%,transparent 98%)}
+.traka-more{position:absolute;inset:auto -4% 0 -4%;height:44%;background:url(assets/more.webp) 50% 0/100% 100%;opacity:.42;will-change:opacity;-webkit-mask:linear-gradient(transparent,#000 52% 66%,transparent);mask:linear-gradient(transparent,#000 52% 66%,transparent)}
 .traka-sunce{position:absolute;left:0;top:0;height:auto;max-width:none;will-change:transform;pointer-events:none}
 .traka-kanji{position:absolute;font:400 34px/1.05 var(--pismo-naslov);writing-mode:vertical-rl;letter-spacing:.06em;right:var(--rub);top:14px;display:none}
 .traka-platno{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -363,4 +363,4 @@ li.siroko{grid-column:span 2}
   .hero-ime{top:calc(34vh - .795em);font:400 min(calc((var(--sir) - 2*var(--rub))*.2327),39.5vh)/.72 var(--pismo-naslov)}
   .traka{height:calc(100vh - var(--zaglavlje))}.detalj-scena{height:min(45vh,390px)}
 }
-@supports not (height:1svh){@media (max-aspect-ratio:5/8){.hero-ime{top:calc(33vh - 1.515em);font-size:min(calc((var(--sir) - 2*var(--rub))*.3405),18.5vh)}}}
+

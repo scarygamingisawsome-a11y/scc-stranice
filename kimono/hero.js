@@ -52,6 +52,9 @@
   };
 
   /* ---------- šejderi: svaki materijal je zaseban mali program ---------- */
+  /* listići mesa u ribi: isti raspored koriste oblik odreska i njegova tekstura. Cio broj = masna linija, između je ispupčeno meso */
+  const SLOJEVI = `float slojevi(vec2 p){return p.x*2.25+p.y*1.05+.38*p.y*p.y+.26*sin(p.x*1.5+p.y*1.9+.6)+.11*sin(p.y*4.7-p.x*1.4)+.045*sin(p.y*10.5+p.x*4.3);}
+float ispup(float f){f=abs(fract(f)-.5)*2.;return 1.-f*f*f*f;}`;
   const VERT = (def) => `#version 300 es
 ${def}
 precision highp float; precision highp int;
@@ -64,7 +67,7 @@ layout(location=2) in vec4 zP; layout(location=3) in vec4 zQ; layout(location=4)
 #endif
 uniform int uVrsta,uPrvi; uniform vec4 uMAq,uMBq; uniform vec3 uMAp,uMBp;
 uniform vec4 uKq[10]; uniform vec3 uKp[10];
-uniform float uK,uYof,uT,uVih,uPad,uSpusti,uDrap,uZatv,uPunj,uOkret,uUdar,uSire,uPapirZ,uLr;
+uniform float uK,uYof,uT,uVih,uPad,uSpusti,uDrap,uZatv,uPunj,uOkret,uUdar,uSire,uPapirZ,uLr,uList,uKont,uRast;
 uniform vec3 uMis,uSlab,uTanj,uL,uLx,uLy; uniform vec4 uSlabQ;
 uniform vec4 uVid; /* px po jedinici*2/W, *2/H, udaljenost oka */ uniform vec2 uPomak;
 out vec3 vP,vN,vU,vL; out float vAo; flat out int vM; flat out vec2 vS;
@@ -81,13 +84,16 @@ void savij(float s,float x,float h,out vec3 p,out vec4 q){
 float palo(float x,float r){return clamp(uPad*2.-(x+5.4)/10.8*.75-r*.25,0.,1.);}
 #endif
 #ifdef V_LOSOS
+${SLOJEVI}
+vec3 gK; /* mjesto na površini odreska: dužina, širina preko ruba, blizina ruba */
 vec3 losos(float u,float f){
   float c=cos(f),s=sin(f),a=abs(u);
-  float w=.97*pow(max(0.,1.-pow(a,3.4)),.40)*(1.-.07*u);
-  float t=.185*pow(max(0.,1.-pow(a,7.)),.5);
-  float cc=sign(c)*pow(abs(c),.82), ss=sign(s)*pow(abs(s),.75);
-  vec3 p=vec3(u*2.12+.15*cc*w,ss*t*(1.-.48*cc*cc),cc*w); /* kosi rez, tanji rub */
-  p.y+=.009*sin(u*11.+cc*2.6)*max(s,0.);
+  float w=.95*pow(max(0.,1.-pow(a,4.4)),.42)*(1.-.07*u)*(1.+.020*sin(u*6.3+1.+c)+.012*sin(u*15.+c*2.4)); /* rezan rub nije ravna linija */
+  float t=.185*pow(max(0.,1.-pow(a,9.)),.5)*(1.+.10*sin(u*4.1+2.));
+  float cc=sign(c)*pow(abs(c),.74), ss=sign(s)*pow(abs(s),.64);
+  vec3 p=vec3(u*2.10+.24*cc*w,ss*t*(1.-.26*cc*cc),cc*w); /* kosi rez */
+  gK=vec3(p.x,p.z+sign(c)*.15*(1.-abs(ss)),max(1.-abs(ss),smoothstep(.90,1.,a)));
+  p.y+=.026*(ispup(slojevi(gK.xy))-.5)*max(s,0.);
   float ravno=.30*sin(u*2.4+uT*2.6)+.10*sin(cc*2.+uT*3.1);
   p.y+=mix(ravno,.80-.62*pow(a,2.5)-.24*cc*cc*w*w,uDrap);
   p.z+=.10*u*u+.05*sin(u*3.);
@@ -109,7 +115,7 @@ void main(){
   vec3 wA=uMAp+rot(uMAq,iA.xyz); vec4 qA=mul(uMAq,iAq);
   if(slob>.5){
     float g=iA.y*6.2832+uT*(.05+.05*S.x)*(S.y>.5?1.:.8);
-    float R=3.2+iA.x*6.; wA=vec3(cos(g)*R*1.25,(iA.z-.5)*8.5+.25*sin(uT*.7+S.x*30.),sin(g)*R*.75);
+    float R=3.2+iA.x*6.; wA=vec3(cos(g)*R*1.25,(iA.z-.5)*8.5+.25*sin(uT*.7+S.x*30.),sin(g)*R*.75-1.5);
     qA=mul(vec4(sin(uT*.2+S.x*9.)*normalize(vec3(S.y-.5,.4,S.z-.5)),cos(uT*.2+S.x*9.)),iAq);
   }
   /* vihor: dvokraka spirala nagnuta prema gledaocu */
@@ -126,43 +132,65 @@ void main(){
   vec4 qB=mul(uMBq,mul(qk,mul(qs,mixq(iBq,normalize(vec4(0.,sin(S.y*3.),.12*S.x,cos(S.y*3.))),ravno))));
   float t1=gl(uVih*1.7-S.w*.7), t2=gl(palo(iB.y+uKp[k].x*step(uPunj,.5),S.w));
   vec3 a=mix(wA,wV,t1); a.xy+=vec2(-a.y,a.x)*.35*sin(t1*3.1416);
-  P=mix(a,wB,t2)+rot(uMBq,vec3(0.,1.,0.))*sin(t2*3.1416)*1.6*(1.-t2);
+  /* sve ispod ide u okviru lista norija (y = strana na kojoj leži riža): vihor se podigne iznad lista,
+     pa zrno slijeće odozgo i ne može proći kroz njega */
+  vec4 uMBi=vec4(-uMBq.xyz,uMBq.w); vec3 la=rot(uMBi,a-uMBp), lb=uKp[k]+rot(qk,pB);
+  vec3 lp=mix(la,lb,t2); float iznad=uList*(1.-smoothstep(3.6,6.2,abs(lp.z)))*(1.-smoothstep(5.8,8.4,abs(lp.x)));
+  la.y=mix(la.y,.95+.40*abs(la.y),max(iznad,t2)); lp.y=mix(la.y,lb.y,t2*t2)+sin(t2*3.1416)*.9*(1.-t2);
+  /* dok se list odmotava, zrno koje mu priđe s bilo koje strane se smanji i nestane prije dodira */
+  float hl=lp.y,sl=lp.z; if(uK>.004){vec2 d=vec2(lp.z,1./uK-uYof-lp.y);hl=1./uK-length(d);sl=atan(d.x,d.y)/uK;}
+  float nadom=(1.-smoothstep(3.2,3.7,abs(sl)))*(1.-smoothstep(5.5,6.,abs(lp.x)))*(1.-t2)*step(.02,uList);
+  float dodir=1.-nadom*(1.-smoothstep(.16,.42,abs(hl)));
+  P=uMBp+rot(uMBq,lp);
   vec4 q=mixq(mixq(qA,qV,t1),qB,t2);
-  float raz=mix(mix(vA,1.,t1),1.,t2);
+  float raz=mix(mix(vA,1.,t1),1.,t2)*dodir;
   /* miš podiže zrna, dodir ih razbaca */
-  vec2 dm=P.xy-uMis.xy; float f=exp(-dot(dm,dm)*1.9)*uMis.z*(1.-slob*.6)*(1.-t2*.55);
+  vec2 dm=P.xy-uMis.xy; float f=exp(-dot(dm,dm)*1.9)*uMis.z*(1.-slob*.6)*(1.-t2*.55)*(1.-uZatv);
   P.xy+=normalize(dm+.0001)*f*(.10+.38*S.x*S.x); P.z+=f*(.12+1.5*S.y*S.y);
-  vec3 od=normalize(P-mix(uMAp,uMBp,t2)+.001); P+=od*uUdar*(.7+2.6*S.x)*(1.-slob*.5); q=mixq(q,qV,clamp(uUdar*.8+f*.35,0.,.9));
-  oP=vec4(P,raz*(.86+.3*S.y)); oQ=q; oS=vec2(max(max(t1*(1.-t2),slob),min(1.,uUdar+f))-2.*slob*(1.-t1)*(1.-t2),S.x);
+  vec3 od=normalize(P-mix(uMAp,uMBp,t2)+.001);
+  if(t2>.01){ /* s lista leti samo uvis, a iz zatvorene rolne samo kroz presjek */
+    vec3 ol=rot(uMBi,od); ol.y=abs(ol.y)+.5; ol=mix(ol,rot(qk,vec3(sign(iB.y),0.,0.)),uZatv); od=normalize(mix(od,rot(uMBq,ol),t2));
+  }
+  P+=od*uUdar*(.7+2.6*S.x)*(1.-slob*.5);
+  if(uList>.99&&uK<.01){vec3 l=rot(uMBi,P-uMBp);l.y=max(l.y,.34);P=uMBp+rot(uMBq,l);} q=mixq(q,qV,clamp(uUdar*.8+f*.35,0.,.9));
+  oP=vec4(P,raz*(.88+.26*S.y)*mix(.83,1.,max(t1,slob))); oQ=q; oS=vec2(max(max(t1*(1.-t2),slob),min(1.,uUdar+f))-2.*slob*(1.-t1)*(1.-t2),S.x);
   gl_Position=vec4(0.,0.,0.,1.); gl_PointSize=1.;
 }
 #else
 void main(){
   vec3 P=vec3(0.,0.,-90.),N=vec3(0.,1.,0.); vAo=1.; vU=vec3(0.); vS=vec2(0.); vM=0;
 #ifdef ZRNO
-  P=zP.xyz+rot(zQ,aP*zP.w); N=rot(zQ,aN); float sl=zS.x<0.?1.:zS.x;
-  vAo=mix(mix(.30,1.,gl(.5+.62*aN.y)),1.,sl); vU=aP; vS=vec2(zS.y,fract(zS.y*17.));
+  vec3 ob=vec3(.90+.22*fract(zS.y*37.),.90+.20*fract(zS.y*53.),.90+.20*fract(zS.y*71.));
+  /* uz pet oblika svako zrno je još malo svoje: savijeno i na jednom kraju uže */
+  vec3 pz=aP,nz=aN; float sv=(fract(zS.y*29.)-.5)*1.5,uz=(fract(zS.y*43.)-.5)*1.7;
+  pz.y+=sv*pz.x*pz.x; pz.z*=1.+uz*pz.x; nz.x-=2.*sv*pz.x*nz.y+uz*aP.z*nz.z;
+  P=zP.xyz+rot(zQ,pz*ob*zP.w); N=normalize(rot(zQ,nz/ob)); float sl=zS.x<0.?1.:zS.x;
+  /* zS.y je i dubina zrna u gomili: dublja zrna i njihove donje strane primaju manje svjetla neba */
+  float zak=gl(.42+.34*aN.y+2.8*aP.y+.56*(zS.y-.5)); vec3 la=rot(vec4(-uMAq.xyz,uMAq.w),P-uMAp), lb=rot(vec4(-uMBq.xyz,uMBq.w),P-uMBp);
+  zak*=1.-uKont*.72*smoothstep(-.10,.60,la.y-.10*la.z*la.z); /* pod lososom */
+  zak*=1.-.55*uPunj*(1.-uZatv)*exp(-pow(max(abs(lb.z+.02)-1.16,0.)*4.2,2.)); /* uz punjenje */
+  vAo=mix(mix(.13,1.,zak),1.,sl); vU=aP; vS=vec2(zS.y,fract(zS.y*17.)); vM=int(clamp(sl,0.,1.)*255.);
 #ifdef SJENA
   if(zS.x<-.2)P=vec3(0.,0.,-90.); /* slobodna zrna ne prljaju losos sjenama */
 #endif
 #endif
 #ifdef V_TIJELO
-  if(uVrsta==1){ P=uMAp+rot(uMAq,aP*uSire); N=rot(uMAq,aN); vU=aP; vAo=.74; vM=1; }
+  if(uVrsta==1){ P=uMAp+rot(uMAq,aP*uSire); N=rot(uMAq,aN); vU=aP; vAo=.55; vM=1; }
 #endif
 #ifdef V_LOSOS
   if(uVrsta==2){
-    float e=.012; vec3 p=losos(aP.x,aP.y);
+    float e=.012; vec3 p=losos(aP.x,aP.y),mj=gK;
     vec3 du=losos(min(aP.x+e,.995),aP.y)-losos(max(aP.x-e,-.995),aP.y), dv=losos(aP.x*.999,aP.y+e*3.)-losos(aP.x*.999,aP.y-e*3.);
     vec3 n=cross(du,dv); n=length(n)<1e-7?vec3(sign(aP.x),0.,0.):normalize(n);
-    P=uMAp+rot(uMAq,rot(uSlabQ,p)+uSlab); N=rot(uMAq,rot(uSlabQ,n)); vU=vec3(aP.x,cos(aP.y),sin(aP.y)); vM=2;
+    P=uMAp+rot(uMAq,rot(uSlabQ,p)+uSlab); N=rot(uMAq,rot(uSlabQ,n)); vU=mj; vM=2;
   }
 #endif
 #ifdef V_LIST
   if(uVrsta==3){ /* nori i podloga od riže: isti list koji se savija */
     int k=gl_InstanceID; float x=aP.y,h=aP.z; bool r=uSpusti>.5;
-    if(r&&h<.01)h=-.02; else if(r){h*=gl(palo(x+uKp[k].x*step(uPunj,.5),.2)*2.4-1.4);x*=mix(1.07,1.,uZatv);}
-    vec3 p;vec4 q; savij(aP.x*(r?.995:1.),x,h,p,q);
-    P=uMBp+rot(uMBq,uKp[k]+rot(uKq[k],p)); N=rot(uMBq,rot(uKq[k],rot(q,aN))); vU=vec3(aP.x,x+float(k)*1.08,h); vM=r?1:3; vAo=r?.82:1.;
+    if(r){ if(h<.01)h=-.02; else h*=gl(palo(x+uKp[k].x*step(uPunj,.5),.2)*2.4-1.4); x*=mix(1.07,1.,gl(uZatv*6.-5.)); }
+    vec3 p;vec4 q; savij(aP.x*(r?.982:1.),x,h,p,q);
+    P=uMBp+rot(uMBq,(uKp[k]+rot(uKq[k],p))*uRast); N=rot(uMBq,rot(uKq[k],rot(q,aN))); vU=vec3(aP.x,x+float(k)*1.08,h); vM=r?1:3; vAo=r?.74:1.;
     if(r&&(uPad<.02||(h<.01&&h>-.01)))P=vec3(0.,0.,-90.);
   }
 #endif
@@ -226,9 +254,8 @@ float sj(float r,float bias){
   const vec2 K[4]=vec2[4](vec2(.2,.1),vec2(-.55,.35),vec2(.4,-.65),vec2(-.35,-.6));
   for(int i=0;i<4;i++)s+=texture(uSj,vec3(vL.xy+K[i]*r,z)); s*=.25;
 #else
-  const vec2 K[6]=vec2[6](vec2(.2,.1),vec2(-.55,.35),vec2(.4,-.65),vec2(-.35,-.6),vec2(.85,.35),vec2(-.1,.95));
-  float a=h2(gl_FragCoord.xy)*6.283; mat2 m=mat2(cos(a),sin(a),-sin(a),cos(a));
-  for(int i=0;i<6;i++)s+=texture(uSj,vec3(vL.xy+m*K[i]*r,z)); s/=6.;
+  const vec2 K[8]=vec2[8](vec2(.24,.08),vec2(-.33,.36),vec2(.10,-.55),vec2(.42,.55),vec2(-.74,-.12),vec2(.66,-.45),vec2(-.22,.88),vec2(-.42,-.82));
+  for(int i=0;i<8;i++)s+=texture(uSj,vec3(vL.xy+K[i]*r,z)); s*=.125;
 #endif
   return mix(s,1.,smoothstep(.40,.49,max(kr.x,kr.y)));
 }
@@ -254,20 +281,45 @@ vec3 reljef(vec3 n,float h){
   vec3 a=dFdx(vP),b=dFdy(vP),x=cross(b,n),y=cross(n,a); float d=dot(a,x);
   return normalize((abs(d)+1e-9)*n-sign(d)*(dFdx(h)*x+dFdy(h)*y));
 }
+#if defined(M_LOSOS) || defined(ZRNO)
+uniform sampler2D uMes,uNag;
+/* isto, ali je nagib već zapisan u teksturi, u mjeri površine m */
+vec3 nagni(vec3 n,vec2 g,vec2 m){
+  vec3 a=dFdx(vP),b=dFdy(vP),x=cross(b,n),y=cross(n,a); float d=dot(a,x);
+  return normalize((abs(d)+1e-9)*n-sign(d)*(dot(g,dFdx(m))*x+dot(g,dFdy(m))*y));
+}
+#endif
 /* soba u odsjaju: tamno dole, svijetlo gore, jedan prozor; m = koliko je prozor mek */
 vec3 okolina(vec3 d,float m){
-  vec3 c=mix(vec3(.16,.13,.11),vec3(.80,.79,.70),smoothstep(-.5,.9,d.y+.25*d.z));
+  vec3 c=mix(vec3(.10,.085,.075),vec3(.62,.66,.70),smoothstep(-.5,.9,d.y+.25*d.z));
   c=mix(c,mix(c,vec3(.85,.10,.05),.55),uCrv*smoothstep(.5,-.7,d.z)+.35*smoothstep(.2,-.9,d.z));
   float p=max(abs(dot(d,vec3(.8619,.5070,0.))-.06),abs(dot(d,vec3(-.5039,.8638,0.))-.62)*1.3);
 #if defined(M_LOSOS) || defined(M_POVRCE)
-  c+=vec3(2.5,2.35,2.1)*smoothstep(.24,.03,abs(d.z+.12))*smoothstep(.85,.15,abs(d.x-.05))*step(0.,d.y); /* duga meka lampa iza jela: vlažan sjaj po gornjoj strani */
+  c+=vec3(3.6,3.4,3.1)*smoothstep(.24,.03,abs(d.z+.12))*smoothstep(.85,.15,abs(d.x-.05))*step(0.,d.y); /* duga meka lampa iza jela: vlažan sjaj po gornjoj strani */
 #endif
-  return c+vec3(2.6,2.5,2.3)*smoothstep(.27+m,.16-m,p)*step(0.,d.z+.4);
+#ifdef ZRNO
+  c+=vec3(8.5,8.3,7.9)*(smoothstep(.935,.990,dot(d,vec3(-.42,.10,.902)))+.7*smoothstep(.950,.993,dot(d,vec3(.30,-.34,.891)))); /* mala lampa pored gledaoca: tačka sjaja na svakom mokrom zrnu */
+#endif
+  return c+vec3(5.2,4.9,4.4)*smoothstep(.27+m,.16-m,p)*step(0.,d.z+.4);
 }
+/* iz stvarne jačine svjetla u boju ekrana: jaka mjesta se stišaju i izblijede umjesto da se odsijeku, a boje ispod ostaju tačne */
+vec3 ton(vec3 c){
+  float x=min(c.r,min(c.g,c.b)); c-=x<.08?x-6.25*x*x:.04; float p=max(c.r,max(c.g,c.b)); if(p<.76)return c;
+  float n=1.-.0576/(p-.52); return mix(vec3(n),c*(n/p),1./(.15*(p-n)+1.));
+}
+#ifdef M_NORI
+uniform sampler2D uNor; /* ispečen list: boja i visina */
+#endif
+#ifdef M_TANJIR
+uniform vec3 uKp[10],uTanj;
+#endif
+#ifdef PAPIR
+uniform sampler2D uPs; /* zamućena sjena */
+#endif
 void main(){
 #ifdef PAPIR
-  float s=1.-sj(.016,.004); if(s<.01){o=vec4(0.);return;}
-  float a=s*uPapir*.34; o=vec4(vec3(.13,.11,.06)*a,a);
+  vec2 kr=abs(vL.xy-.5); float s=(1.-texture(uPs,vL.xy).r)*(1.-smoothstep(.40,.49,max(kr.x,kr.y))); if(s<.004){o=vec4(0.);return;}
+  float a=s*uPapir*.40; o=vec4(vec3(.12,.09,.055)*a,a);
 #else
   vec3 n=normalize(vN),v=normalize(vec3(0.,0.,uVid.z)-vP);
 #ifdef M_NORI
@@ -279,40 +331,35 @@ void main(){
   float s=sj(.0032,.0036);
 #endif
   /* mokro = oštar sjaj preko mekog, prod = koliko svjetlo ulazi u materijal, vis = visina reljefa, crno = koliko sive sobe izostaje iz odsjaja */
-  float nl=dot(n,uL),hrap=30.,omot=.35,spec=.3,odb=0.,mokro=0.,meko=0.,crno=0.,prod=.10,vis=0.;
-  vec3 alb=vec3(.5),sss=vec3(0.),prolaz=vec3(0.),kljuc=vec3(1.12,1.05,.92);
+  float nl=dot(n,uL),hrap=30.,omot=.35,spec=.3,odb=0.,dod=1.,mokro=0.,meko=0.,crno=0.,prod=.10,vis=0.;
+  vec3 alb=vec3(.5),sss=vec3(0.),prolaz=vec3(0.),kljuc=vec3(1.27,1.17,1.03);
 #ifdef ZRNO
-  /* mliječna sredina, providniji krajevi, a svako zrno je drugačije vlažno */
-  float kraj=smoothstep(.06,.20,abs(vU.x));
-  alb=mix(vec3(.93,.885,.78),vec3(.99,.975,.925),.3+.7*sum(vU.xz*14.+vS*50.))*(.92+.10*vS.x); alb*=mix(vec3(1.),vec3(1.,.96,.86),kraj*.7);
-  omot=.72; sss=vec3(1.,.84,.58)*(1.+.7*kraj); prod=.20; spec=mix(.14,.95,vS.y*vS.y); hrap=mix(24.,130.,vS.y);
+  /* kuhano zrno: mliječna sredina, a gdje je tanko (ivice, krajevi) staklasto, pa se kroz njega vidi ono iza:
+     u gomili toplina susjednih zrna, u letu boja pozadine. Površina je mokra i sitno neravna. */
+  float uLetu=float(vM)/255., kraj=smoothstep(.07,.21,abs(vU.x));
+  vec2 mj=vec2(vU.x,vU.z+vU.y*.75); vec4 te=texture(uMes,mj*1.6+vS*vec2(7.,13.)); float tek=te.b, fin=te.a;
+  n=nagni(n,(te.rg-.5019608)*2.4,mj); nl=dot(n,uL); kljuc=vec3(1.17,1.13,1.05);
+  float mlijeko=smoothstep(.20,.92,max(dot(n,v),0.)*(1.-.42*kraj)*(.66+.55*tek)+.22*vS.y);
+  vec3 iza=mix(vec3(.78,.735,.660),mix(vec3(.66,.66,.55),vec3(.62,.20,.12),uCrv),uLetu*.5);
+  alb=mix(iza,mix(vec3(.865,.843,.790),vec3(.915,.900,.862),vS.x),mlijeko)*(.86+.22*fin);
+  omot=.62; sss=vec3(1.,.90,.72)*(1.+.6*kraj); prod=.17; spec=(.10+.20*vS.y)*(.4+1.2*fin); hrap=12.+12.*vS.y; odb=.10+.10*vS.y; meko=.40;
 #endif
 #ifdef M_RIZA
-  vec3 z=zbijeno(vec2(vU.x+vU.z*.7,vU.y+vU.z*.9)*4.6);
-  alb=vec3(.965,.942,.872)*mix(vec3(1.12),vec3(.45,.395,.31),smoothstep(.06,.62,z.x))*(1.+.35*dot(z.yz,vec2(-.5,.75)));
-  omot=.72; sss=vec3(1.,.84,.58); prod=.20; spec=.16; hrap=46.;
+  vec3 z=zbijeno(vec2(vU.x+vU.z*.7,vU.y+vU.z*.9)*4.4);
+  alb=mix(vec3(.860,.825,.750),vec3(.63,.525,.39),smoothstep(.06,.46,z.x)); n=reljef(n,.075*sqrt(max(0.,1.-z.x*1.5))); nl=dot(n,uL);
+  omot=.55; sss=vec3(1.,.88,.68); prod=.16; spec=.22; hrap=26.; odb=.22; meko=.34;
 #endif
 #ifdef M_LOSOS
-  /* meso u listićima: masne linije su luk u obliku slova V, svaka svoje debljine, a između njih tanke isprekidane niti */
-  vec2 q=vM==2?vec2(vU.x*5.2,vU.y):vec2(vU.x*1.6+vU.z*.8,vU.y*.9);
-  float siri=sum(q*vec2(.55,1.3)+4.), sitno=sum(q*vec2(3.,5.)+9.), vl=sum(vec2(q.x*2.4+q.y*1.6,q.y*(vM==2?14.:4.))), y=q.y-.16;
-  float zal=q.x+1.7*sqrt(y*y+.04)+.8*siri+.14*sitno, aa=fwidth(zal)*1.5, f=abs(fract(zal)-.5)*2.;
-  float deb=mix(.74,.92,h2(vec2(floor(zal+.5),3.7)))+.10*(sitno-.5)+.05*y*y, mast=smoothstep(deb-aa,deb+.10+aa,f);
-  float nit=smoothstep(.80-aa*2.,1.,abs(fract(zal*2.5+q.y*.6+.4*sitno)-.5)*2.)*smoothstep(.35,.7,sum(q*vec2(1.3,2.4)+21.))/(1.+aa*6.);
-  alb=mix(vec3(.78,.082,.012),vec3(.95,.215,.042),siri*.55+vl*.45); alb=mix(alb,vec3(1.,.36,.12),smoothstep(.30,.95,f)*.32);
-  alb=mix(alb,vec3(1.,.69,.50),clamp(mast*.92+nit*.40*(1.-mast),0.,1.)); vis=.0024*vl+.006*sitno-.0012*mast;
-  if(vM==2){ /* tanak rub propušta svjetlo */
-    float tanko=clamp(smoothstep(.70,1.,abs(vU.y))+smoothstep(.84,1.,abs(vU.x)),0.,1.);
-    alb=mix(alb,vec3(.84,.15,.035),tanko*.2); prolaz=vec3(1.,.27,.055)*tanko*(.07+.20*clamp(.55-nl,0.,1.));
-  }
-  omot=.55; sss=vec3(1.,.30,.08); prod=.16; spec=.5; hrap=46.; mokro=1.2; odb=.25; meko=.08; crno=.38; kljuc*=1.25;
+  /* meso je nacrtano jednom u teksturu (boja, vlažnost) i u drugu (nagib površine), pa se ovdje samo čita */
+  vec2 mj=vM==2?vU.xy:vec2(vU.x*1.5+vU.z*.5,vU.y*.42+.1), ut=mj*vec2(.2083333,.4)+.5; vec4 te=texture(uMes,ut); alb=te.rgb*te.rgb;
+  n=nagni(n,(texture(uNag,ut).rg-.5019608)*2.4,mj); nl=dot(n,uL);
+  if(vM==2){ float tanko=clamp(vU.z,0.,1.); prolaz=vec3(1.,.27,.055)*tanko*(.03+.13*clamp(.55-nl,0.,1.)); }
+  omot=.50; sss=vec3(1.,.34,.12); prod=.13; spec=.08+.20*te.a; hrap=9.+9.*te.a; mokro=.50*te.a*te.a; odb=.030+.050*te.a; meko=.30; crno=.20; kljuc*=1.06;
 #endif
 #ifdef M_NORI
-  /* presovan list: vlakna u dva pravca, svilen sjaj i sitne rupice kroz koje se probija svjetlo */
-  vec2 p=vU.xy; float a=fbm(p*4.5), v1=sum(KR*p*vec2(30.,5.)+a*5.), v2=sum(p*vec2(6.,26.)+a*4.+11.), rup=smoothstep(.86,.95,sum(p*14.+3.));
-  alb=mix(vec3(.005,.013,.009),vec3(.036,.062,.026),clamp(a*.7+v1*.3+v2*.3-.32,0.,1.))+vec3(.016,.026,.010)*smoothstep(.62,.95,max(v1,v2));
-  alb=mix(alb,vec3(.12,.16,.06),rup*.6); vis=.0020*v1+.0020*v2-.004*rup;
-  spec=.10+.12*a; hrap=16.; omot=.15; odb=.05; meko=.15;
+  /* presovan list: vlakna su ispečena u teksturu, pa se izdaleka ne mreškaju */
+  vec4 te=texture(uNor,vec2(vU.x/6.2832+.5,(vU.y+.6)/11.)); alb=te.rgb*te.rgb*.25; vis=.0062*te.a; float vl=te.a;
+  spec=.16+.22*vl; hrap=20.; omot=.12; odb=.10; meko=.16; crno=.10; prolaz=vec3(.012,.026,.008)*clamp(-nl,0.,1.);
 #endif
 #ifdef M_POVRCE
   if(vM==5){ /* avokado: od maslačno žute uz košticu do zelene uz koru */
@@ -336,10 +383,17 @@ void main(){
   vec2 q=vU.xz*1.55; q+=.35*vec2(sum(q*2.),sum(q*2.+5.)); float a=abs(sum(q*2.1)-.5),b=abs(sum(q*2.1+31.)-.5);
   float l=min(smoothstep(.045,.012,a)*step(.42,sum(q*1.3+9.)),1.)+smoothstep(.04,.012,b)*step(.5,sum(q*1.1+19.));
   /* dublja glazura: boja potamni kad se gleda ukoso, a na oštrom rubu je tanja i svjetlija */
-  alb=mix(vec3(.70,.013,.008),vec3(.86,.040,.018),smoothstep(.38,.52,vU.y))*(.62+.38*clamp(dot(n,v),0.,1.)); alb=mix(alb,vec3(.17,.003,.003),clamp(l,0.,1.)*.62);
-  spec=.5; hrap=120.; mokro=1.2; omot=.25; odb=.16; crno=.56; kljuc*=1.25;
+  alb=mix(vec3(.54,.011,.008),vec3(.74,.034,.018),smoothstep(.38,.52,vU.y))*(.62+.38*clamp(dot(n,v),0.,1.)); alb=mix(alb,vec3(.15,.003,.003),clamp(l,0.,1.)*.42);
+  spec=.5; hrap=120.; mokro=1.8; omot=.20; odb=.15; crno=.42;
+  for(int i=0;i<10;i++){ /* zaklon ispod svakog komada */
+    vec3 d=vU+uTanj-uKp[i]; dod*=1.-.62*exp(-max(length(d.xz)-.90,0.)*3.4-max(-d.y-.62,0.)*2.2);
+  }
+  dod*=.72+.28*smoothstep(0.,.40,vU.y);
 #endif
-#if defined(M_LOSOS) || defined(M_NORI) || defined(M_POVRCE)
+#if defined(M_LOSOS) || defined(M_POVRCE)
+  if(vM>3)dod*=1.-.42*smoothstep(.62,1.05,max(abs(vU.y),abs(vU.z)));
+#endif
+#if defined(M_NORI) || defined(M_POVRCE)
   n=reljef(n,vis); nl=dot(n,uL);
 #endif
 #ifdef M_NOZ
@@ -371,27 +425,51 @@ void main(){
   alb=mix(vec3(.012,.010,.010),vec3(.70,.020,.012),min(pr,1.))+vec3(1.,.96,.90)*(.34*pow(od,90.)+.05*pow(od,9.));
   spec=.6; hrap=70.; omot=.3; odb=.40;
 #endif
-  float w=clamp((nl+omot)/(1.+omot),0.,1.); kljuc*=mix(w*w,w,.6)*s;
-  vec3 amb=mix(vec3(.30,.27,.25),vec3(.62,.63,.60),n.y*.5+.5)*.52+vec3(.55,.10,.05)*(.20+.9*uCrv)*clamp(-n.z*.6+.55-.25*n.y,0.,1.)*.55;
-#if defined(ZRNO) || defined(M_RIZA)
-  vec3 ao=vAo*mix(vec3(1.22,1.,.78),vec3(1.),vAo); /* između zrna je toplo, ne sivo */
+  /* glavno svjetlo: gdje zalazi iza oblika, u materijal najdublje prodire crveno, pa je prelaz topao */
+  vec3 om=omot*mix(vec3(1.),sss,.55), w=clamp((nl+om)/(1.+om),0.,1.); kljuc*=mix(w*w,w,.45)*s;
+#ifdef M_NORI
+  const float crv=.35;
 #else
-  float ao=vAo;
+  const float crv=1.;
 #endif
-  vec3 c=alb*(kljuc+amb)*ao;
-  float rub=pow(1.-clamp(dot(n,v),0.,1.),3.), sjaj=max(dot(n,normalize(uL+v)),0.);
-  c+=sss*alb*((.06+prod)*rub+prod*clamp(nl+.8,0.,1.)*(1.-s))*ao+prolaz;
-#if defined(M_LOSOS) || defined(M_POVRCE) || defined(M_TANJIR)
-  c+=vec3(1.,.97,.9)*mokro*pow(sjaj,hrap*4.)*s;
-#endif
-  c+=vec3(1.,.97,.9)*spec*pow(sjaj,hrap)*s*1.1;
+  vec3 amb=mix(vec3(.170,.142,.122),vec3(.335,.352,.372),n.y*.5+.5)+crv*vec3(.55,.10,.05)*(.20+.9*uCrv)*clamp(-n.z*.6+.55-.25*n.y,0.,1.)*.40;
+  float puni=clamp(dot(n,vec3(-.52,-.02,.854))*1.15-.15,0.,1.);
 #if !defined(ZRNO) && !defined(M_RIZA)
-  c+=max(okolina(reflect(-v,n),meko)-crno,0.)*(odb*(.35+.65*rub)+.25*odb*rub)*mix(.55,1.,s)*vAo;
+  amb+=vec3(.16,.155,.15)*puni*puni;
+#endif
+  float ao=vAo*dod;
+#if defined(ZRNO) || defined(M_RIZA)
+  /* riža: svjetlo ne staje na površini nego prolazi kroz zrno i usput gubi najviše plave. Zato su udubljenja topla,
+     a tijelo zrna meko i bez oštre granice sjene; neravnine površine ga samo malo razbiju */
+#ifdef ZRNO
+  vec3 ng=normalize(mix(normalize(vN),n,.75));
+#else
+  vec3 ng=n;
+#endif
+  float wg=clamp((dot(ng,uL)*.8+dot(ng,vec3(-.35,.25,.90))*.45+.75)/1.9,0.,1.), D=(1.-ao)*1.42+(1.-wg)*.95+(1.-s)*.24;
+  vec3 c=alb*(exp(-vec3(.35,.55,.84)*D)*vec3(1.01,.99,.96)+vec3(.30,.05,.02)*uCrv*clamp(.45-ng.z*.5-ng.y*.4,0.,1.)*ao);
+#else
+  vec3 c=alb*(kljuc*mix(vec3(1.),vec3(ao),.45)+amb*ao);
+#endif
+  float nv=clamp(dot(n,v),0.,1.), rub=pow(1.-nv,3.), sjaj=max(dot(n,normalize(uL+v)),0.);
+#if !defined(ZRNO) && !defined(M_RIZA)
+  c+=sss*alb*((.05+prod)*rub+prod*clamp(nl+.8,0.,1.)*(1.-s))*ao+prolaz;
+#endif
+  /* sjaj se raširi tamo gdje se površina na jednom pikselu previše savija, pa ne treperi */
+  vec3 dn=fwidth(n); float va=min(dot(dn,dn)*.5,.25), h1=2./(2./hrap+va);
+#if defined(M_LOSOS) || defined(M_POVRCE) || defined(M_TANJIR)
+  float h4=2./(.5/hrap+va); c+=vec3(1.,.97,.9)*mokro*(h4/(hrap*4.))*pow(sjaj,h4)*s;
+#endif
+  c+=vec3(1.,.96,.88)*spec*1.35*(h1/hrap)*pow(sjaj,h1)*s*mix(1.,ao,.6);
+#if defined(ZRNO) || defined(M_RIZA)
+  c+=okolina(reflect(-v,n),meko)*odb*(.045+.30*rub*(1.-nv))*mix(.35,1.,ao)*mix(.70,1.,s);
+#else
+  c+=max(okolina(reflect(-v,n),meko)-crno,0.)*(odb*(.35+.65*rub)+.25*odb*rub)*mix(.50,1.,s)*ao;
 #endif
 #ifdef M_NOZ
   c+=celik*mix(.85,1.,s);
 #endif
-  c=c/(1.+max(max(c.r,max(c.g,c.b))-.82,0.)*.62); o=vec4(pow(clamp(c,0.,1.),vec3(1./2.2)),1.);
+  o=vec4(pow(clamp(ton(c),0.,1.),vec3(1./2.2))+(h2(gl_FragCoord.xy)-.5)/255.,1.);
 #endif
 }`;
 
@@ -430,6 +508,57 @@ void main(){
   const SZ = program(0, VERT(D('SJENA', 'ZRNO')), PRAZNO);
   const S1 = program(0, VERT(D('SJENA', 'V_TIJELO', 'V_LOSOS')), PRAZNO);
   const S2 = program(1, VERT(D('SJENA', 'V_LIST', 'V_PUNJENJE', 'V_TANJIR')), PRAZNO);
+  /* crtanje preko cijele slike, bez geometrije */
+  const PUNO = '#version 300 es\nout vec2 t;void main(){vec2 p=vec2(gl_VertexID<<1&2,gl_VertexID&2);t=p;gl_Position=vec4(p*2.-1.,0.,1.);}';
+  const PN = program(1, PUNO, `#version 300 es
+precision highp float; in vec2 t; out vec4 o;
+float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float sum(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+const mat2 KR=mat2(.8,.6,-.6,.8);
+float fbm(vec2 p){float a=sum(p)*.52;p=KR*p*2.03+7.;a+=sum(p)*.30;p=KR*p*2.11+3.;return a+sum(p)*.18;}
+void main(){ /* vlakna u dva pravca, tamnija i svjetlija mjesta, sitne rupice */
+  vec2 p=vec2((t.x-.5)*6.2832,t.y*11.-.6); float a=fbm(p*4.5),b=fbm(p*1.3+20.),v1=sum(KR*p*vec2(26.,5.)+a*5.),v2=sum(p*vec2(6.,22.)+a*4.+11.),v3=sum(KR*KR*p*vec2(4.,34.)+b*6.),rup=smoothstep(.86,.95,sum(p*14.+3.));
+  vec3 c=mix(vec3(.006,.014,.009),vec3(.034,.056,.022),clamp(a*.5+b*.4+v1*.3+v2*.3-.42,0.,1.))+vec3(.018,.028,.010)*smoothstep(.62,.95,max(v1,v2))*(.5+v3*.7);
+  c=mix(c,vec3(.10,.14,.05),rup*.5); o=vec4(sqrt(c*4.),clamp(.32*v1+.32*v2+.20*v3+.25*a-.45*rup,0.,1.));
+}`);
+  /* riba: 0 = boja mesa i vlažnost, 1 = nagib. Riža: 2 = nagib, mliječnost i mrlje na jednom zrnu. Tri mala programa se spreme brže nego jedan veliki */
+  const PF = [0, 1, 2].map((i) => program(0, PUNO, `#version 300 es
+#define STA ${i}
+precision highp float; precision highp int; in vec2 t; out vec4 o;
+float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float sum(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+const mat2 KR=mat2(.8,.6,-.6,.8);
+float fbm(vec2 p){float a=sum(p)*.52;p=KR*p*2.03+7.;a+=sum(p)*.30;p=KR*p*2.11+3.;return a+sum(p)*.18;}
+${SLOJEVI}
+float faza(vec2 p){return slojevi(p)+.10*(fbm(p*3.1+11.)-.5)+.030*(sum(p*17.)-.5);}
+/* vlakna idu od jedne masne linije do druge, u svakom listiću malo drugačije nagnuta */
+float vlakna(vec2 p,float f){float id=floor(f),d=p.y-p.x*(.30+.22*(h2(vec2(id,2.))-.5))+.05*sum(p*6.);return .62*sum(vec2(f*1.7+id*5.,d*30.))+.38*sum(vec2(f*4.1+id*3.,d*67.));}
+float linija(vec2 p,float f){float id=floor(f+.5),d=abs(f-id),w=mix(.040,.088,h2(vec2(id,3.7)))*(.55+.9*sum(p*vec2(1.6,2.3)+id*4.));return smoothstep(w*1.25,w*.15,d);}
+float nit(vec2 p,float f){float g=f*2.+.55*(sum(p*2.3+31.)-.5)+.5,d=abs(g-floor(g+.5));return smoothstep(.085,.02,d)*smoothstep(.52,.78,sum(p*vec2(2.1,2.9)+floor(g+.5)*7.));}
+float visina(vec2 p){float f=faza(p),v=vlakna(p,f),m=linija(p,f);
+  return .026*ispup(f)+.0048*v*(1.-.7*m)-.0045*m+.034*fbm(p*2.2+3.)+.0060*sum(p*13.+70.)+.0011*sum(p*44.)+.0008*sum(KR*p*83.);}
+/* zrno: uzdužne brazde, sitne kvrge od škroba i pokoja rupica */
+float zrno(vec2 p){return .0115*fbm(p*11.)+.0016*sum(vec2(p.x*7.,p.y*44.)+2.*sum(p*9.))+.0014*sum(p*52.)+.0008*sum(KR*p*96.)-.0030*smoothstep(.74,.94,sum(p*25.+40.));}
+void main(){
+#if STA==2
+  vec2 p=t/1.6; float a=zrno(p);
+    float bl=smoothstep(.25,.75,fbm(p*9.+60.)), mr=.70*fbm(p*13.+5.)+.10*sum(vec2(p.x*9.,p.y*50.))+.20*sum(p*75.);
+    o=vec4(vec2(dFdx(a)/dFdx(p.x),dFdy(a)/dFdy(p.y))/2.4+.5019608,bl,mr);
+#else
+  vec2 p=(t-.5)*vec2(4.8,2.5);
+#if STA==1
+  float a=visina(p); o=vec4(vec2(dFdx(a)/dFdx(p.x),dFdy(a)/dFdy(p.y))/2.4+.5019608,0.,1.);
+#else
+  float f=faza(p),v=vlakna(p,f),m=linija(p,f),b=fbm(p*1.7+8.),z=abs(fract(f)-.5)*2.,s=sum(p*57.),c=fbm(p*6.5+17.);
+  vec3 k=mix(vec3(.640,.092,.026),vec3(.880,.225,.072),clamp(b*.80+v*.62+c*.45-.50,0.,1.));
+  k=mix(k,vec3(.900,.330,.155),smoothstep(.45,1.,z)*.42); k*=.90+.16*s; /* uz masnu liniju je meso svjetlije */
+  k=mix(k,vec3(.915,.470,.270),nit(p,f)*.45*(1.-m)); k=mix(k,mix(vec3(.900,.560,.370),vec3(.930,.690,.510),v),m*.86);
+  o=vec4(sqrt(k),clamp(.30+.55*v+.35*c-.25*s-.15*m,0.,1.));
+#endif
+#endif
+}`));
+  const PS = program(0, PUNO, '#version 300 es\nprecision highp float;precision highp sampler2DShadow;uniform sampler2DShadow uSj;in vec2 t;out vec4 o;void main(){float s=0.;for(int i=0;i<9;i++)s+=texture(uSj,vec3(t+(vec2(i%3,i/3)-1.)*.0026,.9999));o=vec4(s/9.);}');
+  const PM = program(0, PUNO, '#version 300 es\nprecision highp float;uniform sampler2D uPs;uniform vec2 uKor;in vec2 t;out vec4 o;void main(){float s=0.,z=0.;for(int i=-6;i<=6;i++){float w=exp(-float(i*i)/16.);s+=w*texture(uPs,t+float(i)*uKor).r;z+=w;}o=vec4(s/z);}');
   /* nož: dužina oštrice, visina kod pete, visina vrha, debljina hrpta */
   const NOZ = { d: 8.4, h: 1.36, v: 0.98, t: 0.17 };
   const GO = program(3, VERT(D('V_NOZ')), FRAG(D('M_NOZ', `NOZ_D ${NOZ.d.toFixed(2)}`, `NOZ_H ${NOZ.h.toFixed(2)}`, `NOZ_V ${NOZ.v.toFixed(2)}`)));
@@ -450,15 +579,41 @@ void main(){
     for (let a = 0; a < U; a++) for (let b = 0; b < V; b++) { const q = o + a * (V + 1) + b; I.push(q, q + 1, q + V + 1, q + 1, q + V + 2, q + V + 1); }
     return [P, N, I];
   }
-  const oblikZrna = (a, b) => { /* kratko japansko zrno: punije i malo spljošteno */
-    const t = a * Math.PI, f = b * Math.PI * 2, x = -Math.cos(t), r = Math.pow(Math.sin(t), 0.67), d = 0.091 * (1 - 0.12 * x), c = Math.cos(f), s = Math.sin(f);
-    return [[x * 0.211, c * r * d * 0.95 - 0.028 * x * x, s * r * d * 1.04], jedV([x * 0.5 * (1 - r * 0.6), c * r * 1.05, s * r * 0.96])];
+  /* pet oblika kuhanog zrna. d = pola dužine, r = debljina, sp = spljoštenost, su = koliko se sužava, sv = savijenost, uv = uvijenost,
+     kl = udubljenje gdje je bila klica, br = grbavost, zl = uzdužni žlijeb, rez = zrno odlomljeno na tom mjestu */
+  const OBLICI = [
+    { d: 0.206, r: 0.105, sp: 0.88, su: 0.10, sv: 0.018, uv: 0.006, kl: 0.42, br: 0.044, f: 0.4, zl: 0.16 },
+    { d: 0.232, r: 0.095, sp: 0.92, su: -0.16, sv: 0.040, uv: 0.018, kl: 0.22, br: 0.050, f: 2.1, zl: 0.10 },
+    { d: 0.182, r: 0.113, sp: 0.84, su: 0.17, sv: 0.010, uv: -0.014, kl: 0.50, br: 0.058, f: 3.7, zl: 0.20 },
+    { d: 0.218, r: 0.101, sp: 0.86, su: 0.04, sv: -0.028, uv: 0.024, kl: 0.30, br: 0.064, f: 5.2, zl: 0.13 },
+    { d: 0.208, r: 0.107, sp: 0.90, su: -0.06, sv: 0.018, uv: -0.010, kl: 0.18, br: 0.054, f: 1.3, zl: 0.17, rez: 0.46 },
+  ];
+  const oblikZrna = (o) => {
+    const tacka = (a, b) => {
+      const t = a * Math.PI, f = b * Math.PI * 2, c = Math.cos(f), s = Math.sin(f); let x = -Math.cos(t), r = Math.pow(Math.max(0, Math.sin(t)), 0.60);
+      r *= (1 - o.su * x) * (1 + o.br * (Math.sin(3 * f + o.f + x * 2.2) * 0.6 + Math.sin(2 * f - o.f * 2 + x * 3.6)));
+      r *= 1 - o.kl * Math.exp(-(((x + 0.80) / 0.24) ** 2)) * Math.max(0, Math.cos(f - 0.7)) ** 2;
+      r *= 1 - o.zl * Math.max(0, Math.cos(f - o.f - x * 0.5)) ** 6;
+      const y = c * r * o.r * o.sp, z = s * r * o.r; if (o.rez) x = Math.min(x, o.rez + y * 2.4 + z * 0.9 + (x - o.rez) * 0.42);
+      return [x * o.d, y - o.sv * x * x, z + o.uv * x * x * x];
+    };
+    return (a, b) => {
+      const e = 0.02, p = tacka(a, b), a0 = ogr(a, 0.05, 0.95), u = tacka(a0 + e, b), v = tacka(a0 - e, b), k = tacka(a0, b + e), m = tacka(a0, b - e), n = jedV(krst(k.map((c, i) => c - m[i]), u.map((c, i) => c - v[i])));
+      const kraj = ogr(1 - Math.min(a, 1 - a) / 0.08); return [p, jedV(n.map((c, i) => c * (1 - kraj) + (i ? 0 : (a < 0.5 ? -1 : 1)) * kraj))];
+    };
   };
-  const zrno = mreza(...povrs(6, 6, oblikZrna)), zrnoFino = mreza(...povrs(10, 9, oblikZrna)), zrnoSj = mreza(...povrs(4, 4, oblikZrna));
+  /* tri gustoće mreže za svaki oblik: izbliza, u priči i za sjenu; polovi su jedna tačka */
+  const mrezaZrna = (o, U, V) => {
+    const f = oblikZrna(o), P = [], N = [], I = [], dodaj = (a, b) => { const [p, n] = f(a, b); P.push(...p); N.push(...n); };
+    dodaj(0, 0); for (let a = 1; a < U; a++) for (let b = 0; b < V; b++) dodaj(a / U, b / V); dodaj(1, 0); const z = P.length / 3 - 1, t = (a, b) => 1 + (a - 1) * V + (b % V);
+    for (let b = 0; b < V; b++) { I.push(0, t(1, b), t(1, b + 1), z, t(U - 1, b + 1), t(U - 1, b)); for (let a = 1; a < U - 1; a++) I.push(t(a, b), t(a + 1, b), t(a, b + 1), t(a, b + 1), t(a + 1, b), t(a + 1, b + 1)); }
+    return mreza(P, N, I);
+  };
+  const NO = OBLICI.length, zrno = OBLICI.map((o) => mrezaZrna(o, 7, 7)), zrnoFino = OBLICI.map((o) => mrezaZrna(o, 9, 9)), zrnoSj = OBLICI.map((o) => mrezaZrna(o, 4, 4));
   const TIJELO = [1.74, 0.62, 0.84], EX = 2.7;
   const naTijelu = (d) => { const l = Math.pow(d.reduce((a, c, i) => a + Math.pow(Math.abs(c / TIJELO[i]), EX), 0), -1 / EX), p = d.map((c) => c * l); return [p, jedV(p.map((c, i) => Math.sign(c) * Math.pow(Math.abs(c / TIJELO[i]), EX - 1) / TIJELO[i]))]; };
   const tijelo = mreza(...povrs(16, 24, (a, b) => { const t = a * Math.PI, f = b * Math.PI * 2, [p, n] = naTijelu([-Math.cos(t) + 1e-5, Math.sin(t) * Math.cos(f) + 1e-5, Math.sin(t) * Math.sin(f)]); return [p.map((c) => c * 0.93), n]; }));
-  const slab = mreza(...povrs(64, 36, (a, b) => { const u = a * 2 - 1; return [[Math.sign(u) * (1 - Math.pow(1 - Math.abs(u), 1.6)) * 0.999, b * Math.PI * 2, 0], [0, 1, 0]]; }));
+  const slab = mreza(...povrs(96, 48, (a, b) => { const u = a * 2 - 1; return [[Math.sign(u) * (1 - Math.pow(1 - Math.abs(u), 1.6)) * 0.999, b * Math.PI * 2, 0], [0, 1, 0]]; }));
   /* list: s po dužini savijanja, x po osi, h visina; normale u lokalnom okviru */
   const list = (h0, h1, w, U) => {
     const L = Math.PI, d = [[], [], []];
@@ -469,13 +624,13 @@ void main(){
   const nori = list(-0.045, 0, 1.081, 72), podloga = list(0, 0.53, 1.02, 48);
   const sipka = (() => {
     const d = [[], [], []], se = (f) => [Math.cos(f), Math.sin(f)].map((c) => Math.sign(c) * Math.pow(Math.abs(c), 0.6));
-    povrs(4, 20, (a, b) => { const f = b * Math.PI * 2; return [[a * 2 - 1, ...se(f)], [0, Math.cos(f), Math.sin(f)]]; }, ...d);
-    for (const k of [-1, 1]) povrs(3, 20, (a, b) => { const [y, z] = se(b * Math.PI * 2); return [[k * (1 + 0.03 * (1 - a * a)), y * a, z * a], [k, 0, 0]]; }, ...d);
+    povrs(3, 16, (a, b) => { const f = b * Math.PI * 2; return [[a * 2 - 1, ...se(f)], [0, Math.cos(f), Math.sin(f)]]; }, ...d);
+    for (const k of [-1, 1]) povrs(2, 16, (a, b) => { const [y, z] = se(b * Math.PI * 2); return [[k * (1 + 0.03 * (1 - a * a)), y * a, z * a], [k, 0, 0]]; }, ...d);
     return mreza(...d);
   })();
   const tanjir = (() => { /* zaobljeni pravougaonik, profil od dna preko ruba do sredine */
     const X = 8.28, Z = 2.68, T = 88, R = 1.95;
-    const prof = [[0.95, -0.42, -0.4, -0.9], [0.08, 0.36, 0.9, -0.3], [0, 0.46, 0.95, 0.3], [0.07, 0.53, 0.2, 0.98], [0.2, 0.51, -0.5, 0.85], [0.55, 0.26, -0.6, 0.8], [1.0, 0.05, -0.35, 0.94], [1.4, 0, 0, 1], [1.95, 0, 0, 1], [2.679, 0, 0, 1]];
+    const prof = [[0.95, -0.42, -0.4, -0.9], [0.08, 0.36, 0.9, -0.3], [0, 0.46, 0.95, 0.3], [0.07, 0.53, 0.2, 0.98], [0.2, 0.51, -0.5, 0.85], [0.55, 0.26, -0.6, 0.8], [1.0, 0.05, -0.35, 0.94], [1.4, 0, 0, 1], [1.95, 0, 0, 1], [2.72, 0, 0, 1]]; /* zadnji red malo pređe sredinu, da se dno zatvori bez pukotine */
     return mreza(...povrs(prof.length - 1, T, (a, b) => {
       const [ins, y, no, ny] = prof[Math.round(a * (prof.length - 1))], f = b * Math.PI * 2, c = Math.cos(f), s = Math.sin(f), r = Math.max(0, R - ins), m = Math.max(ins, R);
       return [[(X - m) * ogr(c * 40, -1, 1) + c * r, y, (Z - m) * ogr(s * 40, -1, 1) + s * r], jedV([c * no, ny, s * no])];
@@ -523,29 +678,29 @@ void main(){
 
   /* ---------- zrna: svako ima mjesto u nigiriju (A) i mjesto u rolni (B) ---------- */
   const mob = Math.min(innerWidth, innerHeight) < 600;
-  const PO = mob ? 300 : 400, NZ = PO * 10, NIG = mob ? 1000 : 1250, SLOB = mob ? 150 : 260;
+  const PO = mob ? 115 : 160, NZ = PO * 10, NIG = mob ? 640 : 800, SLOB = mob ? 40 : 75;
   let vRacun, bZrna, sjeme = 7; const sl = () => { sjeme = (sjeme * 16807) % 2147483647; return sjeme / 2147483647; }, sr = () => sl() - 0.5;
   (() => {
     const [A, Aq, B, Bq, Z] = Array.from({ length: 5 }, () => new Float32Array(NZ * 4));
     for (let i = 0; i < NZ; i++) {
       if (i < NIG) {
-        const y = 1 - 2 * (i + 0.5) / NIG, r = Math.sqrt(1 - y * y), f = i * 2.399963, [p, n] = naTijelu([y + sr() * 0.05, r * Math.cos(f) + sr() * 0.05, r * Math.sin(f) + sr() * 0.05]), d = 0.975 + sl() * 0.075;
-        A.set([p[0] * d, p[1] * d, p[2] * d, 1], i * 4); Aq.set(qOsi([sr(), sr(), sr()], n.map((c) => c + sr() * 0.12)), i * 4);
-      } else if (i < NIG + SLOB) { A.set([sl(), sl(), sl(), 2], i * 4); Aq.set(qOsi([sr(), sr(), sr()], [sr(), sl(), sr()]), i * 4); } else { A.set([sr() * 2.4, sr() * 0.6, sr() * 0.8, 0], i * 4); Aq.set([0, 0, 0, 1], i * 4); }
-      Z.set([sl(), sl(), sl(), sl()], i * 4);
+        const y = 1 - 2 * (i + 0.5) / NIG, r = Math.sqrt(1 - y * y), f = i * 2.399963, [p, n] = naTijelu([y + sr() * 0.05, r * Math.cos(f) + sr() * 0.05, r * Math.sin(f) + sr() * 0.05]), dub = sl(), d = 0.945 + dub * 0.115;
+        A.set([p[0] * d, p[1] * d, p[2] * d, 1], i * 4); Aq.set(qOsi([sr(), sr(), sr()], n.map((c) => c + sr() * 0.30)), i * 4); Z[i * 4] = dub;
+      } else if (i < NIG + SLOB) { A.set([sl(), sl(), sl(), 2], i * 4); /* slobodno zrno */ Aq.set(qOsi([sr(), sr(), sr()], [sr(), sl(), sr()]), i * 4); } else { A.set([sr() * 2.4, sr() * 0.6, sr() * 0.8, 0], i * 4); Aq.set([0, 0, 0, 1], i * 4); }
+      Z.set([i < NIG ? Z[i * 4] : sl(), sl(), sl(), sl()], i * 4);
     }
     /* zrna iz nigirija završe rasuta po cijeloj rolni */
     const red = Array.from({ length: NZ }, (_, i) => i); for (let i = NZ - 1; i > 0; i--) { const j = Math.floor(sl() * (i + 1)); [red[i], red[j]] = [red[j], red[i]]; }
-    const LICE = Math.round(PO * 0.31);
+    const LICE = Math.round(PO * 0.33);
     for (let k = 0; k < 10; k++) for (let j = 0; j < PO; j++) {
       const i = red[k * PO + j]; let s, x, h, q;
       if (j < LICE * 2) { /* presjek komada, s obje strane */
-        const z = j < LICE ? 1 : -1, m = j % LICE, r = Math.sqrt(lin(0.25, 0.7225, (m + 0.5) / LICE)); s = ((m * 2.399963 + k) % (Math.PI * 2)) - Math.PI; h = 1 - r; x = z * (0.515 + sl() * 0.035);
+        const z = j < LICE ? 1 : -1, m = j % LICE, r = Math.sqrt(lin(0.25, 0.7225, (m + 0.5) / LICE)); s = ((m * 2.399963 + k) % (Math.PI * 2)) - Math.PI; h = 1 - r; x = z * (0.505 + Z[i * 4] * 0.045);
         const f = r > 0.66 ? (sl() < 0.5 ? 1 : -1) * (Math.PI / 2 + sr() * 0.8) : sl() * 6.283; /* uz rub leže uzduž, da ne probiju nori */
         q = qOsi([sr() * 0.4, Math.cos(f), Math.sin(f)], [z, sr() * 0.4, sr() * 0.4]);
       } else {
-        const m = j - LICE * 2, f = sl() * 6.283; s = (((m * 0.7548777 + k * 0.37) % 1) - 0.5) * 6.24; x = ((m * 0.5698403 + k * 0.11) % 1) - 0.5; h = 0.52 + sl() * 0.06;
-        if (m % 4 === 0) { s = (m % 8 ? 1 : -1) * 3.13; h = 0.15 + sl() * 0.36; } /* ivice lista */
+        const m = j - LICE * 2, f = sl() * 6.283; s = (((m * 0.7548777 + k * 0.37) % 1) - 0.5) * 6.24; x = ((m * 0.5698403 + k * 0.11) % 1) - 0.5; h = 0.50 + Z[i * 4] * 0.08;
+        if (m % 5 < 3) { s = ((m >> 1) % 2 ? 1 : -1) * (3.09 + sl() * 0.06); h = 0.09 + sl() * 0.41; } /* ivice lista */
         q = qOsi([Math.cos(f), sr() * 0.4, Math.sin(f)], [sr() * 0.4, 1, sr() * 0.4]);
       }
       B.set([s, x, h, k], i * 4); Bq.set(q, i * 4);
@@ -554,7 +709,8 @@ void main(){
     vRacun = gl.createVertexArray(); gl.bindVertexArray(vRacun);
     [A, Aq, B, Bq, Z].forEach((d, i) => { bafer(d); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 0, 0); });
     gl.bindVertexArray(null); bZrna = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bZrna); gl.bufferData(gl.ARRAY_BUFFER, NZ * 40, gl.DYNAMIC_COPY);
-    for (const m of [zrno, zrnoFino, zrnoSj]) { gl.bindVertexArray(m.v); gl.bindBuffer(gl.ARRAY_BUFFER, bZrna); [[4, 0], [4, 16], [2, 32]].forEach(([n, o], i) => { gl.enableVertexAttribArray(2 + i); gl.vertexAttribPointer(2 + i, n, gl.FLOAT, false, 40, o); gl.vertexAttribDivisor(2 + i, 1); }); }
+    /* oblici su izmiješani: svako peto zrno je isti oblik, pa svaki oblik čita svoj red kroz isti bafer */
+    for (const g of [zrno, zrnoFino, zrnoSj]) g.forEach((m, j) => { gl.bindVertexArray(m.v); gl.bindBuffer(gl.ARRAY_BUFFER, bZrna); [[4, 0], [4, 16], [2, 32]].forEach(([n, o], i) => { gl.enableVertexAttribArray(2 + i); gl.vertexAttribPointer(2 + i, n, gl.FLOAT, false, 40 * NO, o + 40 * j); gl.vertexAttribDivisor(2 + i, 1); }); });
     gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
   })();
 
@@ -567,7 +723,28 @@ void main(){
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); const uzoraka = gl.getParameter(gl.SAMPLES), fProba = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fProba);
   for (const [m, f] of [[gl.COLOR_ATTACHMENT0, gl.RGBA8], [gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24]]) { const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, uzoraka, f, 8, 8); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, m, gl.RENDERBUFFER, r); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  const L = jedV([-0.42, 0.66, 0.74]), Lx = jedV([L[2], 0, -L[0]]), Ly = krst(L, Lx);
+  const slicica = (w, h, f, mip) => {
+    const t = gl.createTexture(), fb = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, mip ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, f, w, h);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); return { t, fb, w, h };
+  };
+  const MP = 128, sP = [slicica(MP, MP, gl.R8), slicica(MP, MP, gl.R8)]; let tNor = null;
+  const preko = (P, c) => { gl.bindFramebuffer(gl.FRAMEBUFFER, c.fb); gl.viewport(0, 0, c.w, c.h); gl.bindVertexArray(null); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+  /* list norija se nacrta jednom u teksturu, s umanjenim verzijama za daljinu */
+  function ispeci() {
+    tNor = slicica(mob ? 512 : 1024, mob ? 1024 : 2048, gl.RGBA8, true); gl.disable(gl.DEPTH_TEST); gl.useProgram(PN.p); preko(PN, tNor);
+    gl.bindTexture(gl.TEXTURE_2D, tNor.t); gl.generateMipmap(gl.TEXTURE_2D); const a = gl.getExtension('EXT_texture_filter_anisotropic'); if (a) gl.texParameterf(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  }
+  let tMeso = null;
+  function ispeciMeso() {
+    const a = gl.getExtension('EXT_texture_filter_anisotropic'), w = mob ? 1024 : 2048; gl.disable(gl.DEPTH_TEST);
+    tMeso = [[w, w / 2], [w, w / 2], [mob ? 256 : 512, mob ? 256 : 512]].map(([x, y], i) => {
+      const c = slicica(x, y, gl.RGBA8, true); gl.useProgram(PF[i].p); preko(PF[i], c); gl.bindTexture(gl.TEXTURE_2D, c.t); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+      if (a) gl.texParameterf(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, mob ? 2 : 4); return c.t;
+    });
+  }
+  const L = jedV([-0.46, 0.70, 0.66]), Lx = jedV([L[2], 0, -L[0]]), Ly = krst(L, Lx);
 
   /* ---------- stanje ---------- */
   const KRAJ = 4.25; /* dužina priče, prije slijetanja */
@@ -580,12 +757,12 @@ void main(){
   let okret = 0, vOkret = 0, udar = 0, vUdar = 0, hvatanje = null, misX = 9, misY = 9, misJ = 0, misCx = 9, misCy = 9, pogX = 0, pogY = 0, pogCx = 0, pogCy = 0;
   let spremno = false, stupanj = 0, ograda = null, kadrova = 0, cekanje = 0, trajalo = 0, sve = 0; /* stupanj: koji se dio priče upravo sprema, SVI = sve je tu */ const pocetak = performance.now();
   const komQ = new Float32Array(40), komP = new Float32Array(30), gust = [1, 1]; /* gustoća piksela: mirni kadar, priča */
-  let faza = 1, prosjek = 0.016, nova = false, ceka = 22, prije = 0, proba = false, zakazan = 0, dobrih = 0, zadnja = 1; const dizao = [0, 0]; /* 1 = oštrina upravo podignuta, 2 = više se ne diže */
+  let faza = 1, stedi = false, red2 = 0, prosjek = 0.016, nova = false, ceka = 22, prije = 0, proba = false, zakazan = 0, dobrih = 0, zadnja = 1; const dizao = [0, 0]; /* 1 = oštrina upravo podignuta, 2 = više se ne diže */
 
   function mjere() {
     W = document.documentElement.clientWidth; H = platno.clientHeight || innerHeight; SH = scena.clientHeight || innerHeight || 1;
     LET = Math.min(0.86, 0.97 - vrh.offsetHeight / SH); /* na niskom ekranu sleti ranije: gotovo je čim traka dođe pod zaglavlje */
-    const g = Math.min(devicePixelRatio || 1, mob ? 1.75 : 1.5) * gust[faza], s = Math.round(W * g), v = Math.round(H * g);
+    const g = Math.min(devicePixelRatio || 1, mob ? 1.75 : 1.5, Math.sqrt((mob ? 1.15e6 : 2.5e6) / (W * H))) * gust[faza], s = Math.round(W * g), v = Math.round(H * g);
     if (platno.width !== s || platno.height !== v) { platno.width = s; platno.height = v; }
   }
 
@@ -594,6 +771,7 @@ void main(){
     const usko = W < 900, s = { v, usko };
     s.ulaz = 1 - dio(uvod, 0.15, 2.1); s.vih = Math.max(s.ulaz, dio(v, 0.16, 0.95)); s.pad = ogr((v - 1.2) / 0.85); s.punj = ogr((v - 2.08) / 0.62); s.zatv = dio(v, 2.72, 3.22);
     s.k = v < 1.7 ? kk(v, [[0.75, 1.7], [1.25, 0]]) : s.zatv; s.yof = s.k < 1 ? s.k * s.k : 1 / s.k; s.tan = dio(v, 3.42, 4.0);
+    s.list = dio(v, 0.45, 0.9);
     s.crv = dio(v, 0.45, 0.95) * (1 - dio(v, 3.35, 3.9));
 
     /* kadar: položaj na ekranu, veličina i ugao */
@@ -626,7 +804,7 @@ void main(){
     for (let i = 0; i < 10; i++) {
       const x0 = (i - 4.5) * KW + po - uk / 2, lij = trz[i - 1] || 0, des = trz[i] || 0; if (i < 9) po += od[i];
       const t = mek(ogr(slog * 1.8 - i * 0.085)), kol = i >> 1;
-      komP.set([lin(x0, (kol - 2) * 1.97, t), lin(Math.max(lij, des) * 0.09, 0.56, t) + Math.sin(Math.PI * t) * (1.7 + 0.12 * i), lin(0, i % 2 ? 0.95 : -0.95, t)], i * 3);
+      komP.set([lin(x0, (kol - 2) * 2.13, t), lin(Math.max(lij, des) * 0.09, 0.56, t) + Math.sin(Math.PI * t) * (1.7 + 0.12 * i), lin(0, i % 2 ? 1.06 : -1.06, t)], i * 3);
       komQ.set(slerp(qo(0, 0, 1, (lij - des) * 0.13), qm(qo(0, 1, 0, (i * 2.4) % 6.283 - 1.2), qo(0, 0, 1, Math.PI / 2)), t), i * 4);
     }
 
@@ -646,7 +824,7 @@ void main(){
        Hvat i pravac drške zadati su u okviru komada, pa se komad u njima nikad ne pomjeri; nagib se mijenja samo oko ose hvata. */
     s.stap = null;
     if (v > 3.6) {
-      const n = mek(ogr((v - 3.77) / 0.32)), m = 1 - n, A = [4.5 * KW + uk / 2, 0, 0], B = [A[0] + 1.6, 4.6, -1.4], C = [4.9, 5.4, 1.5], E = [3.94, 0.56, 0.95];
+      const n = mek(ogr((v - 3.77) / 0.32)), m = 1 - n, A = [4.5 * KW + uk / 2, 0, 0], B = [A[0] + 1.6, 4.6, -1.4], C = [5.2, 5.4, 1.6], E = [4.26, 0.56, 1.06];
       const q9 = slerp([0, 0, 0, 1], qm(qo(0, 1, 0, (usko ? -25 : -85) * St), qo(0, 0, 1, Math.PI / 2)), n), p9 = E.map((e, j) => m * m * m * A[j] + 3 * m * m * n * B[j] + 3 * m * n * n * C[j] + n * n * n * e);
       komP.set(p9, 27); komQ.set(q9, 36);
       if (v < 4.24) {
@@ -671,7 +849,7 @@ void main(){
   /* ---------- crtanje ---------- */
   function nacrtaj(s, proba) {
     const { v } = s;
-    const u1 = { uK: s.k, uYof: s.yof, uT: vrijeme, uVih: s.vih, uPad: s.pad, uDrap: s.drap, uZatv: s.zatv, uPunj: s.punj, uOkret: v, uUdar: udar, uSire: s.sire, uLr: s.lr, uPapirZ: s.papirZ, uCrv: s.crv, uPapir: s.papir };
+    const u1 = { uK: s.k, uYof: s.yof, uT: vrijeme, uVih: s.vih, uPad: s.pad, uDrap: s.drap, uZatv: s.zatv, uPunj: s.punj, uOkret: v, uUdar: udar, uSire: s.sire, uLr: s.lr, uPapirZ: s.papirZ, uCrv: s.crv, uPapir: s.papir, uList: s.list, uRast: dio(v, 0.58, 0.88), uKont: s.losos ? s.drap : 0 };
     const u3 = { uMAp: s.MAp, uMBp: [0, 0, 0], uSlab: s.slabP, uTanj: [(1 - s.tan) * -6, (1 - s.tan) * -16, 0], uMis: [misX, misY, misJ * (1 - dio(v, 3.2, 3.6))], uL: L, uLx: Lx, uLy: Ly, uKp: komP };
     const u4 = { uMAq: s.MAq, uMBq: s.MBq, uSlabQ: s.slabQ, uKq: komQ, uVid: [s.ppu * 2 / W, s.ppu * 2 / H, s.D, 0] };
     if (s.noz) { u1.uSjaj = s.noz.sjaj; u3.uNoz = s.noz.p; u4.uNozQ = s.noz.q; }
@@ -685,37 +863,48 @@ void main(){
       if (u.uSj) gl.uniform1i(u.uSj, 0);
     };
     const crtaj = ({ u }, m, vrsta, n = 1, prvi = 0) => { if (u.uVrsta) gl.uniform1i(u.uVrsta, vrsta); if (u.uPrvi) gl.uniform1i(u.uPrvi, prvi); gl.bindVertexArray(m.v); gl.drawElementsInstanced(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0, n); };
+    const zrna = (P, g) => g.forEach((m, j) => crtaj(P, m, 0, Math.ceil((s.broj - j) / NO)));
     const listovi = (P, r) => { gl.uniform1f(P.u.uSpusti, r); crtaj(P, r ? podloga : nori, 3, 10); };
     const ok = (...x) => x.every((P) => P.faza === 2); /* dio koji se još prevodi pojavi se čim stigne */
-    const imaNori = v > 0.7 && ok(GN, S2), imaPodlogu = s.pad > 0.02 && ok(S2), imaPunjenje = s.punj > 0.01 && ok(GV, S2), imaTanjir = s.tan > 0.01 && ok(GT, S2), imaTijelo = s.sire > 0.02, imaNoz = s.noz && ok(GO, SO), imaStap = s.stap && ok(GStap, SStap);
+    const imaNori = v > 0.6 && ok(GN, S2, PN), imaPodlogu = s.pad > 0.02 && ok(S2), imaPunjenje = s.punj > 0.01 && ok(GV, S2), imaTanjir = s.tan > 0.01 && ok(GT, S2), imaTijelo = s.sire > 0.02, imaNoz = s.noz && ok(GO, SO), imaStap = s.stap && ok(GStap, SStap);
 
     /* 1. položaj svakog zrna, jednom */
     uzmi(RZ); gl.bindVertexArray(vRacun); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, bZrna); gl.enable(gl.RASTERIZER_DISCARD);
     gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, s.broj); gl.endTransformFeedback(); gl.disable(gl.RASTERIZER_DISCARD); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
 
-    /* 2. sjena iz pravca svjetla */
+    if (imaNori && !tNor) ispeci();
+    if (!tMeso) ispeciMeso();
+    /* 2. sjena iz pravca svjetla; na slabijem uređaju svaku drugu sličicu, što se ne primijeti */
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
+    if (proba || !stedi || (++red2 & 1)) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fSj); gl.viewport(0, 0, VS, VS); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
-    uzmi(SZ); crtaj(SZ, zrnoSj, 0, s.broj);
+    uzmi(SZ); zrna(SZ, zrnoSj);
     if (s.losos || imaTijelo) { uzmi(S1); if (s.losos) crtaj(S1, slab, 2); if (imaTijelo) crtaj(S1, tijelo, 1); }
     if (imaNori) { uzmi(S2); listovi(S2, 0); if (imaPodlogu) listovi(S2, 1); if (imaPunjenje) crtaj(S2, sipka, 4, 40); if (imaTanjir) crtaj(S2, tanjir, 5); }
     if (imaNoz) { uzmi(SO); crtaj(SO, noz, 7); }
     if (imaStap) { uzmi(SStap); crtaj(SStap, stapic, 9, 2); }
     gl.disable(gl.POLYGON_OFFSET_FILL);
+    /* sjena na papiru: umanjena i zamućena jednom, pa cijeli ekran čita samo jednu tačku; što je papir dalje, to je mekša */
+    gl.disable(gl.DEPTH_TEST); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tSj); gl.useProgram(PS.p); gl.uniform1i(PS.u.uSj, 0); preko(PS, sP[0]);
+    gl.useProgram(PM.p); gl.uniform1i(PM.u.uPs, 0); const kor = ogr(-s.papirZ * 0.034 / (2 * s.lr) , 0.9 / MP, 1.6 / MP);
+    gl.bindTexture(gl.TEXTURE_2D, sP[0].t); gl.uniform2f(PM.u.uKor, kor, 0); preko(PM, sP[1]); gl.bindTexture(gl.TEXTURE_2D, sP[1].t); gl.uniform2f(PM.u.uKor, 0, kor); preko(PM, sP[0]);
+    gl.enable(gl.DEPTH_TEST);
+    }
 
     /* 3. slika: prvo ono što je najbliže, da se zaklonjeno ne boji uzalud */
     gl.bindFramebuffer(gl.FRAMEBUFFER, proba ? fProba : null); gl.viewport(0, 0, proba ? 8 : platno.width, proba ? 8 : platno.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tSj);
+    tMeso.forEach((x, i) => { gl.activeTexture(gl.TEXTURE2 + i); gl.bindTexture(gl.TEXTURE_2D, x); }); gl.activeTexture(gl.TEXTURE0);
     if (imaNoz) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tPis); gl.activeTexture(gl.TEXTURE0); uzmi(GO); gl.uniform1i(GO.u.uPis, 1); crtaj(GO, noz, 7); }
     if (imaStap) { uzmi(GStap); crtaj(GStap, stapic, 9, 2); }
-    if (s.losos || imaPunjenje) { uzmi(GL); if (s.losos) crtaj(GL, slab, 2); if (imaPunjenje) crtaj(GL, sipka, 4, 10); }
+    if (s.losos || imaPunjenje) { uzmi(GL); gl.uniform1i(GL.u.uMes, 2); gl.uniform1i(GL.u.uNag, 3); if (s.losos) crtaj(GL, slab, 2); if (imaPunjenje) crtaj(GL, sipka, 4, 10); }
     if (imaPunjenje) { uzmi(GV); crtaj(GV, sipka, 4, 30, 10); }
-    uzmi(GZ); crtaj(GZ, s.broj < NZ ? zrnoFino : zrno, 0, s.broj);
+    uzmi(GZ); gl.uniform1i(GZ.u.uMes, 4); zrna(GZ, s.broj < NZ || s.ppu * platno.width / W > 150 ? zrnoFino : zrno);
     if (imaTijelo || imaPodlogu) { uzmi(GR); if (imaTijelo) crtaj(GR, tijelo, 1); if (imaPodlogu) listovi(GR, 1); }
-    if (imaNori) { uzmi(GN); listovi(GN, 0); }
+    if (imaNori) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tNor.t); gl.activeTexture(gl.TEXTURE0); uzmi(GN); gl.uniform1i(GN.u.uNor, 1); listovi(GN, 0); }
     if (imaTanjir) { uzmi(GT); crtaj(GT, tanjir, 5); }
     /* sjena na papiru zadnja: boji samo ono što predmeti nisu pokrili */
-    gl.depthFunc(gl.LEQUAL); uzmi(GP); crtaj(GP, papir, 6); gl.bindVertexArray(null);
+    gl.depthFunc(gl.LEQUAL); gl.bindTexture(gl.TEXTURE_2D, sP[0].t); uzmi(GP); gl.uniform1i(GP.u.uPs, 0); crtaj(GP, papir, 6); gl.bindVertexArray(null);
   }
 
   /* ---------- sunce, naslov i natpisi ---------- */
@@ -806,14 +995,15 @@ void main(){
     const f = q < 0.12 && uvod > 2.3 ? 0 : 1; prosjek += (dt - prosjek) * 0.12;
     if (f !== faza) { faza = f; if (ceka < 1e6) { ceka = 22; prije = 0; } nova = gust[0] !== gust[1]; return; }
     if (ceka > 0) { ceka--; return; }
-    if (proba) { proba = false; ceka = 1e9; if (prosjek > 0.036) { gust[0] = gust[1] = 0.55; nova = true; } return; } /* ipak je do piksela: ostani na sitnijem */
+    if (proba) { proba = false; ceka = 1e9; if (prosjek > 0.036) { gust[0] = gust[1] = 0.62; nova = true; } return; } /* ipak je do piksela: ostani na sitnijem */
     if (prosjek <= 0.0212) { /* ide glatko: ako je oštrina ranije spuštena, vraćaj je korak po korak dok uređaj može */
       prije = 0; if (gust[f] < 1 && prosjek < 0.0182 && dizao[f] < 2 && ++dobrih > 100) { dobrih = 0; dizao[f] = 1; zadnja = gust[f]; gust[f] = Math.min(1, zadnja * 1.18); nova = true; ceka = 22; }
       return;
     }
-    dobrih = 0; if (dizao[f] === 1) { dizao[f] = 2; gust[f] = Math.min(gust[f], zadnja); nova = true; ceka = 22; return; } /* previše: nazad na zadnju dobru i tu ostani */
+    dobrih = 0; if (!stedi) { stedi = true; ceka = 22; return; } /* prvo se uštedi na sjeni, oštrina se dira tek ako to nije dovoljno */
+    if (dizao[f] === 1) { dizao[f] = 2; gust[f] = Math.min(gust[f], zadnja); nova = true; ceka = 22; return; } /* previše: nazad na zadnju dobru i tu ostani */
     const na30 = Math.abs(prosjek - 0.0333) < 0.0015;
-    if (gust[f] > 0.55) { if (na30 && !prije) prije = gust[f]; gust[f] = Math.max(0.55, gust[f] * ogr(Math.sqrt(0.0165 / prosjek), 0.72, 0.93)); nova = true; ceka = 22; }
+    if (gust[f] > 0.62) { if (na30 && !prije) prije = gust[f]; gust[f] = Math.max(0.62, gust[f] * ogr(Math.sqrt(0.0165 / prosjek), 0.72, 0.93)); nova = true; ceka = 22; }
     else if (na30 && prije) { gust[0] = gust[1] = prije; nova = proba = true; ceka = 45; } /* i s najmanje piksela tačno 30: ekran je vjerovatno ograničen, probaj punu oštrinu */
   }
   const kreni = () => { if (radi) return; radi = true; zadnje = performance.now(); cancelAnimationFrame(zakazan); zakazan = requestAnimationFrame(petlja); };
@@ -854,6 +1044,6 @@ void main(){
   /* za provjere iz alata */
   window.KIMONO = Object.assign(window.KIMONO || {}, { hero: {
     KRAJ, skrol: skrolZa, skoci(x, t = 9) { q = qc = x; uvod = uvodSunca = t; kadar(0); }, stani() { radi = true; }, gustoca(x) { gust[0] = gust[1] = x; ceka = 1e9; mjere(); },
-    stanje: () => ({ q, sletio, spremno: stupanj === SVI, dio: stupanj, trajalo, sve, gust: gust.map((x) => +x.toFixed(2)) }),
+    stanje: () => ({ stedi, zrna: NZ, q, sletio, spremno: stupanj === SVI, dio: stupanj, trajalo, sve, gust: gust.map((x) => +x.toFixed(2)) }),
   } });
 })();

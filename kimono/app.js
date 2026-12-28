@@ -20,12 +20,13 @@
   /* ---------- podaci ---------- */
   const jela = MENU_GROUPS.flatMap((g) => g.items.map(([ime, cijena, sastav]) => {
     const [f, w, h, sast] = SLIKE[ime] || SLIKE['*'];
-    return { ime, cijena, sastav, grupa: g.title, vrsta: g.filter, slika: f === 'brod' ? 'assets/brod.webp' : `assets/jela/${f}.webp`, w, h, sast, prazan: f === 'prazan', t: bez(`${ime} ${sastav} ${g.title}`) };
+    return { ime, cijena, sastav, grupa: g.title, vrsta: g.filter, slika: f === 'brod' ? 'assets/brod.webp' : `assets/jela/${f}.webp`, velika: f === 'brod' ? 'assets/brod.webp' : `assets/velike/${f}.webp`, w, h, sast, prazan: f === 'prazan', t: bez(`${ime} ${sastav} ${g.title}`) };
   }));
   const poImenu = (i) => jela.find((j) => j.ime === i);
   /* "10 kom · Losos" se u rečenici čita kao "10 kom, losos" */
   const opis = (j) => j.sastav.split(' · ').join(', ').replace(/^(\d+ kom, )(\p{Lu})(?=\p{Ll})/u, (_, a, z) => a + z.toLocaleLowerCase('bs')).replace(/^\p{Ll}/u, (z) => z.toLocaleUpperCase('bs'));
-  const slika = (j, lijeno = true) => el('img', { src: j.slika, width: j.w, height: j.h, alt: '', loading: lijeno && 'lazy', decoding: 'async', draggable: 'false' });
+  /* jela/ je za kartice u meniju, velike/ za pokretnu traku i otvoreno jelo, gdje se slika vidi preko cijelog ekrana */
+  const slika = (j, lijeno = true, velika = false) => el('img', { src: velika ? j.velika : j.slika, width: j.w, height: j.h, alt: '', loading: lijeno && 'lazy', decoding: 'async', draggable: 'false' });
 
   /* ---------- brojčanik ---------- */
   const SIRINE = [0.93, 0.6, 0.85, 0.89, 0.94, 0.9, 0.87, 0.79, 0.89, 0.87];
@@ -54,7 +55,7 @@
     let W = 0, H = 0, dpr = 1, geo = {}, plocica = null, kriva = null;
     let poz = 0, brz = 0, cilj = 0, radi = false, zadnje = 0, aktivno = -1, vidljivo = true, vuce = false;
     const tanjiri = TRAKA.map((j, i) => {
-      const b = el('button', { type: 'button', class: 'tanjir', tabindex: '-1', 'aria-label': j.ime }, slika(j, i > 2 && i < N - 2));
+      const b = el('button', { type: 'button', class: 'tanjir', tabindex: '-1', 'aria-label': j.ime }, slika(j, i > 2 && i < N - 2, true));
       sto.append(b);
       return b;
     });
@@ -392,7 +393,7 @@
     const stani = () => { let_.forEach((a) => a.cancel()); let_ = []; };
     const an = (n, k, o) => { const a = n.animate(k, o); let_.push(a); return a; };
     function puni(j) {
-      im.src = j.slika; im.alt = j.ime; $('#d-ime').textContent = j.ime; $('#d-grupa').textContent = j.grupa;
+      im.src = j.slika; im.alt = j.ime; { const v = new Image(); v.src = j.velika; im.dataset.jelo = j.ime; v.decode().then(() => { if (im.dataset.jelo === j.ime) im.src = v.src; }).catch(() => {}); } /* prvo mala koja je već tu, pa oštra */ $('#d-ime').textContent = j.ime; $('#d-grupa').textContent = j.grupa;
       brojcanik($('#d-cijena'), j.cijena);
       $('#d-sastav').replaceChildren(...j.sastav.split(' · ').filter(Boolean).map((s) => el('li', { text: s })));
       $('#d-napomena').textContent = `${j.sast ? 'Na slici su sastojci, ne gotovo jelo. ' : ''}Cijena je iz ponude za dostavu. Za alergene i cijenu u restoranu pitaj osoblje.`;
@@ -482,4 +483,19 @@
   const vidi = new IntersectionObserver((u) => u.forEach((x) => x.target.classList.toggle('vidi', x.isIntersecting)), { rootMargin: '80px' });
   vidi.observe($('#brod')); vidi.observe($('#posjeta'));
   naSkrol();
+  /* Pregledač svaki novi stil (preliv, sjenu, elipsu) prevodi za grafičku tek kad ga prvi put crta i tada zastane 150 do 300 ms.
+     Zato se dijelovi ispod heroja jednom nacrtaju odmah pri otvaranju, sitni i nevidljivi, pa skrol kasnije nema šta čekati. */
+  (() => {
+    const g = el('div', { class: 'grijanje', 'aria-hidden': 'true' }); g.inert = true;
+    for (const [s, kl] of [['.vrh', 'vrh nad-scenom na-suncu'], ['#brod', 'brod vidi'], ['#meni', 'meni'], ['.dostava', ''], ['#posjeta', 'posjeta vidi']]) {
+      const n = $(s).cloneNode(true); if (kl) n.className = kl;
+      for (const x of [n, ...$$('[id]', n)]) x.removeAttribute('id');
+      $$('canvas', n).forEach((x) => x.remove()); $$('.grupa ~ .grupa, .grupa .jelo ~ .jelo, .grupa li ~ li', n).forEach((x) => x.remove()); if (s !== '#brod' && s !== '#meni') $$('img', n).forEach((x) => x.remove());
+      $$('img', n).forEach((x) => { x.loading = 'eager'; x.style.opacity = 1; });
+      g.append(n);
+    }
+    const tanjir = $('.keramika').cloneNode(); tanjir.style.transform = 'scale(20)'; g.append(tanjir); /* poništi umanjenje: sitan se crta drugačije */
+    document.body.append(g);
+    const kraj = () => setTimeout(() => g.remove(), 900); if (document.readyState === 'complete') kraj(); else addEventListener('load', kraj, { once: true });
+  })();
 })();
