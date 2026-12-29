@@ -221,9 +221,9 @@
   papir.onload = () => { kistovi.forEach((k) => { k.p = -1; }); zakazi(); };
   function uzorakPapira(k, g, r, d) {
     if (k.c.dataset.boja !== '--boja-pozadina' || !papir.naturalWidth) return null;
-    /* papir mora nastaviti isti uzorak kao pozadina stranice */
-    const w = papir.naturalWidth, h = papir.naturalHeight, u = g.createPattern(papir, 'repeat');
-    u.setTransform(new DOMMatrix([d, 0, 0, d, -((r.left + scrollX) % w) * d, -((r.top + scrollY) % h) * d]));
+    /* papir mora nastaviti isti uzorak kao pozadina stranice; hero.js ga pomjeri kad skrati hero */
+    const py = (window.KIMONO && window.KIMONO.papirY) || 0, w = papir.naturalWidth, h = papir.naturalHeight, u = g.createPattern(papir, 'repeat');
+    u.setTransform(new DOMMatrix([d, 0, 0, d, -((r.left + scrollX) % w) * d, -((r.top + scrollY - py) % h) * d]));
     return u;
   }
   function crtajKist(k) {

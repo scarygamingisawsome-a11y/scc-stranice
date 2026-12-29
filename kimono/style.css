@@ -110,6 +110,12 @@ a,button{-webkit-tap-highlight-color:transparent}
 .bez-3d #slozi{display:none}
 .hero-zamjena{display:none}
 .hero-platno.sletio{opacity:0;visibility:hidden;transition:opacity .28s,visibility 0s .28s}
+.hero-platno.odmah{transition:none}
+/* kad je priča ispričana, hero je visok jedan ekran. Pri tom se papir stranice pomjeri zajedno sa sadržajem, a hero dobije svoj, na starom mjestu; --visak čuva cijele piksele */
+@property --visak{syntax:'<length>';inherits:false;initial-value:0px}
+.hero.skracen{height:calc(100svh + var(--visak,0px));background:var(--boja-pozadina) url(assets/papir.webp)}
+.hero-slika{position:absolute;left:0;top:0;max-width:none;pointer-events:none;visibility:hidden}
+.hero.pocetni .hero-slika{visibility:visible}
 .vrh{transition:background-color .35s,color .35s}
 html{overflow-x:clip}
 .grijanje{position:fixed;left:0;top:0;width:100vw;height:0;opacity:.01;transform:scale(.05);transform-origin:0 0;pointer-events:none;z-index:29;contain:layout style}
@@ -359,7 +365,7 @@ li.siroko{grid-column:span 2}
 
 /* stariji telefoni (Safari prije 15.4) ne znaju svh i lvh */
 @supports not (height:1svh){
-  .hero{height:620vh}.hero-scena,.hero-tekst,.hero-platno,.hero.bez-3d{height:100vh}.hero-tekst{margin-top:-100vh}
+  .hero{height:620vh}.hero-scena,.hero-tekst,.hero-platno,.hero.bez-3d{height:100vh}.hero.skracen{height:calc(100vh + var(--visak,0px))}.hero-tekst{margin-top:-100vh}
   .hero-ime{top:calc(34vh - .795em);font:400 min(calc((var(--sir) - 2*var(--rub))*.2327),39.5vh)/.72 var(--pismo-naslov)}
   .traka{height:calc(100vh - var(--zaglavlje))}.detalj-scena{height:min(45vh,390px)}
 }

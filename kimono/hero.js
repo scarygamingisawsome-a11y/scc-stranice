@@ -17,16 +17,18 @@
   };
 
   const gl = platno.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true });
+  /* kad se iznad ekrana promijeni visina, skrol nadoknađujemo sami; pregledač to ne smije uraditi još jednom */
+  const bezSidra = (posao) => { const k = document.documentElement; k.style.overflowAnchor = 'none'; posao(); requestAnimationFrame(() => requestAnimationFrame(() => { k.style.overflowAnchor = ''; })); };
   /* bez 3D-a ostaju naslov, sunce i fotografija istog jela */
-  const bezScene = () => {
+  const bezScene = () => bezSidra(() => {
     const p = $('#ponuda'), y = p.getBoundingClientRect().top, d = $('.hero-dno');
-    hero.classList.add('bez-3d'); platno.classList.add('sletio'); sunce.style.transform = '';
+    hero.classList.add('bez-3d'); hero.classList.remove('pocetni'); platno.classList.add('sletio'); sunce.style.transform = '';
     /* zaglavlje, naslov, dugmad i natpisi iz stanja scene nazad u obično */
     $('.vrh').classList.remove('na-suncu', 'nad-scenom'); $('.hero-ime').style.visibility = $('.hero-more').style.opacity = ''; d.style.removeProperty('--iz'); d.inert = false;
     document.querySelectorAll('.hero-korak .na').forEach((n) => n.classList.remove('na'));
     /* hero se skrati sa 620 na 100 svh: ko je na traci ili ispod nje ostaje gdje je bio, ko je u priči vraća se na početak */
     scrollBy({ top: y < innerHeight / 2 ? p.getBoundingClientRect().top - y : -scrollY, behavior: 'instant' });
-  };
+  });
   if (!gl) return bezScene();
 
   /* ---------- kvaternioni ---------- */
@@ -759,8 +761,18 @@ void main(){
   const komQ = new Float32Array(40), komP = new Float32Array(30), gust = [1, 1]; /* gustoća piksela: mirni kadar, priča */
   let faza = 1, stedi = false, red2 = 0, prosjek = 0.016, nova = false, ceka = 22, prije = 0, proba = false, zakazan = 0, dobrih = 0, zadnja = 1; const dizao = [0, 0]; /* 1 = oštrina upravo podignuta, 2 = više se ne diže */
 
+  /* ---------- tri stanja ----------
+     POCETAK: vrh stranice, scena živi i čeka skrol.
+     PRICA: skrol vodi scenu, u oba smjera.
+     ZAVRSENO: tanjir je na traci. Petlja je ugašena i ne pali je ni skrol, ni promjena ekrana, ni povratak iz drugog taba. Iznad trake stoji
+     gotova slika početka, a hero se u prvom mirnom trenutku skrati na jedan ekran. Izlaz je samo na vrhu stranice, nazad u POCETAK. */
+  let stanje = 'POCETAK', stigao = false, najnize = 0; /* stigao: skrol je bar jednom došao do kraja priče; najnize: najdalje mjesto otad */
+  let pocetni = false, odlazak = false, vodi = false, cekaSlozi = false, prst = false, tajmer = 0, tajmerSlike = 0; /* odlazak: link upravo vodi s vrha dolje */
+  let natrag = false, ogradaKadra = null, preskoceno = 0, crtanaGust = 1;
+  const slika = document.createElement('canvas'); slika.className = 'hero-slika'; slika.setAttribute('aria-hidden', 'true'); slika.width = slika.height = 1; scena.append(slika);
+
   function mjere() {
-    W = document.documentElement.clientWidth; H = platno.clientHeight || innerHeight; SH = scena.clientHeight || innerHeight || 1;
+    crtanaGust = gust[faza]; W = document.documentElement.clientWidth; H = platno.clientHeight || innerHeight; SH = scena.clientHeight || innerHeight || 1;
     LET = Math.min(0.86, 0.97 - vrh.offsetHeight / SH); /* na niskom ekranu sleti ranije: gotovo je čim traka dođe pod zaglavlje */
     const g = Math.min(devicePixelRatio || 1, mob ? 1.75 : 1.5, Math.sqrt((mob ? 1.15e6 : 2.5e6) / (W * H))) * gust[faza], s = Math.round(W * g), v = Math.round(H * g);
     if (platno.width !== s || platno.height !== v) { platno.width = s; platno.height = v; }
@@ -876,7 +888,7 @@ void main(){
     if (!tMeso) ispeciMeso();
     /* 2. sjena iz pravca svjetla; na slabijem uređaju svaku drugu sličicu, što se ne primijeti */
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
-    if (proba || !stedi || (++red2 & 1)) {
+    if (proba || !(stedi || natrag) || (++red2 & 1)) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fSj); gl.viewport(0, 0, VS, VS); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
     uzmi(SZ); zrna(SZ, zrnoSj);
     if (s.losos || imaTijelo) { uzmi(S1); if (s.losos) crtaj(S1, slab, 2); if (imaTijelo) crtaj(S1, tijelo, 1); }
@@ -974,17 +986,28 @@ void main(){
   const mjesto = () => { const y = Math.max(0, -hero.getBoundingClientRect().top / SH), n = DUG(); return y <= n ? poTabeli(y / n * SVE, 1, 0) : KRAJ + (y - n); };
   const skrolZa = (x) => (x <= KRAJ ? poTabeli(x, 0, 1) / SVE * DUG() : DUG() + x - KRAJ) * SH;
   function sleti(da) { if (sletio === da) return; sletio = da; platno.classList.toggle('sletio', da); slijetanje = zadnje; if (T) T.pokazi(da); }
-  /* poslije slijetanja scena miruje i ne troši ništa dok se neko ne vrati gore */
-  const gotovo = (sad) => stupanj === SVI && sletio && qc > KRAJ + LET - 0.01 && sad - slijetanje > 400;
 
   function petlja(sad) {
-    const dt = ogr((sad - zadnje) / 1000 || 0.016, 0, 0.05); zadnje = sad; qc = mjesto();
+    qc = mjesto(); stanje = qc > 0 ? 'PRICA' : 'POCETAK';
+    if (!stigao && ((stupanj === SVI && sletio) || qc > KRAJ + LET - 0.01)) stigao = true;
+    if (stigao) { /* mirno slijetanje se odgleda do kraja (400 ms), a ko se okrene nazad odmah dobija početni prikaz */
+      najnize = Math.max(najnize, scrollY); const nazad = najnize - scrollY > (sletio ? 2 : SH * 0.15);
+      if (nazad || (sletio && sad - slijetanje > 400)) return okoncaj(nazad);
+    }
+    /* unazad kroz nedovršenu priču: ne gomilaj kadrove dok grafička ne završi prethodni */
+    natrag = qc < q - 0.02;
+    if (ogradaKadra) {
+      if (natrag && preskoceno < 6 && gl.clientWaitSync(ogradaKadra, 0, 0) === gl.TIMEOUT_EXPIRED) { preskoceno++; zakazan = requestAnimationFrame(petlja); return; }
+      gl.deleteSync(ogradaKadra); ogradaKadra = null; preskoceno = 0;
+    }
+    const dt = ogr((sad - zadnje) / 1000 || 0.016, 0, 0.05); zadnje = sad;
     if (stupanj < SVI && qc > DOKLE[stupanj] && qc < KRAJ) qc = DOKLE[stupanj]; /* ko odmah krene dolje, sačeka tu dok sljedeći dio ne stigne */
-    if (gotovo(sad)) { q = qc; radi = false; return; }
-    if (nova) { nova = false; mjere(); }
-    if (stupanj < SVI) { try { pripremi(); } catch (e) { console.error(e); sleti(true); radi = true; return bezScene(); } }
+    if (nova && !(natrag && gust[faza] > crtanaGust)) { nova = false; mjere(); } /* veće platno sačeka da se skrol smiri */
+    if (stupanj < SVI) { try { pripremi(); } catch (e) { return odustani(e); } }
+    else if (q === 0 && qc === 0 && uvod > 2.4 && !imaSliku()) snimi();
     q += (qc - q) * (1 - Math.exp(-dt * (qc > KRAJ ? 16 : 8.5))); if (!(Math.abs(qc - q) >= 0.0008)) q = qc; /* ovako se i NaN popravi */
-    const e = kadar(dt); sleti(T ? !spremno || (stupanj < SVI && qc >= KRAJ) || e >= 0.999 : q > KRAJ + LET - 0.01); /* dok 3D nije spreman, na traci stoji fotografija */
+    const e = kadar(dt); if (natrag && spremno) { ogradaKadra = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); }
+    sleti((stigao && sletio) || (T ? !spremno || (stupanj < SVI && qc >= KRAJ) || e >= 0.999 : q > KRAJ + LET - 0.01)); /* dok 3D nije spreman, na traci stoji fotografija */
     if (document.hidden) { radi = false; return; }
     if (stupanj === SVI || (spremno && (uvod < 2.2 || q > 0.12))) prilagodi(dt); /* dok se ostatak sprema, mirni kadar se ne mjeri: zastoji nisu do piksela */
     zakazan = requestAnimationFrame(petlja);
@@ -1006,7 +1029,113 @@ void main(){
     if (gust[f] > 0.62) { if (na30 && !prije) prije = gust[f]; gust[f] = Math.max(0.62, gust[f] * ogr(Math.sqrt(0.0165 / prosjek), 0.72, 0.93)); nova = true; ceka = 22; }
     else if (na30 && prije) { gust[0] = gust[1] = prije; nova = proba = true; ceka = 45; } /* i s najmanje piksela tačno 30: ekran je vjerovatno ograničen, probaj punu oštrinu */
   }
-  const kreni = () => { if (radi) return; radi = true; zadnje = performance.now(); cancelAnimationFrame(zakazan); zakazan = requestAnimationFrame(petlja); };
+  const kreni = () => { if (radi || stanje === 'ZAVRSENO' || stanje === 'BEZ') return; radi = true; zadnje = performance.now(); cancelAnimationFrame(zakazan); zakazan = requestAnimationFrame(petlja); };
+
+  const odustani = (e) => { if (e) console.error(e); cancelAnimationFrame(zakazan); cancelAnimationFrame(ulazak); clearTimeout(tajmer); clearTimeout(tajmerSlike); stanje = 'BEZ'; radi = true; sleti(true); bezScene(); };
+
+  /* ---------- početni prikaz kao gotova slika ---------- */
+  const mirno = () => { vrijeme = okret = vOkret = udar = vUdar = misJ = pogX = pogY = red2 = 0; misX = misY = 9; uvod = uvodSunca = 9; natrag = false; };
+  function uMiru(posao) { /* nacrtaj početak u mirnoj pozi, pa vrati sve kako je bilo */
+    const z = [vrijeme, okret, vOkret, udar, vUdar, misJ, pogX, pogY, red2, misX, misY, uvod, uvodSunca, natrag];
+    mirno(); posao(racunaj(0)); [vrijeme, okret, vOkret, udar, vUdar, misJ, pogX, pogY, red2, misX, misY, uvod, uvodSunca, natrag] = z;
+  }
+  const mjeraSlike = () => W + 'x' + H + 'x' + SH, imaSliku = () => slika.mjera === mjeraSlike();
+  function snimi() {
+    if (!spremno) return; faza = 0; mjere(); uMiru((s) => nacrtaj(s));
+    slika.width = platno.width; slika.height = platno.height; slika.style.width = W + 'px'; slika.style.height = H + 'px'; slika.getContext('2d').drawImage(platno, 0, 0); slika.mjera = mjeraSlike();
+  }
+  /* zaglavlje prati stvarni položaj heroja, a dugmad se ne vide dok je njihov rub samo ispod zaglavlja */
+  let rub = 0; /* donji rub slike se omekša čim se odmakne od dna ekrana, da sjena nema oštar rez; u koracima od 8 px, samo u prvih 80 */
+  function zaglavlje() {
+    const b = hero.getBoundingClientRect().bottom, r = pocetni ? ogr(Math.ceil((SH - 1 - b) / 8) * 8, 0, 80) : 0;
+    if (r !== rub) { rub = r; const m = r ? `linear-gradient(#000 ${SH - r}px,transparent ${SH}px)` : ''; slika.style.webkitMaskImage = m; slika.style.maskImage = m; }
+    vrh.classList.remove('na-suncu'); vrh.classList.toggle('nad-scenom', b > SH * 0.7);
+    if (pocetni) dno.style.setProperty('--iz', b > vrh.offsetHeight + 1 ? '0' : '1');
+  }
+  function prikaziPocetak() {
+    if (!pocetni) {
+      pocetni = true; platno.classList.add('sletio', 'odmah'); if (!imaSliku()) snimi();
+      uMiru(rasporedi); hero.classList.add('pocetni');
+    }
+    zaglavlje();
+  }
+
+  /* ---------- visina heroja ---------- */
+  /* direktno, ne kao promjenljiva: ona se nasljeđuje, pa bi telefon preračunao stil svakog elementa na stranici */
+  const papirY = (y) => { document.body.style.backgroundPosition = y ? '0 ' + y + 'px' : ''; window.KIMONO = Object.assign(window.KIMONO || {}, { papirY: y }); };
+  /* 620 na 100 svh, a sadržaj ispod ostaje na istom pikselu; kad je zadat cilj, skrol ide tamo */
+  function skrati(cilj) {
+    if (hero.classList.contains('skracen')) return;
+    bezSidra(() => {
+      const p = $('#ponuda'), prije = scrollY, d = devicePixelRatio || 1, visoko = hero.getBoundingClientRect().height;
+      hero.style.setProperty('--visak', '0px'); hero.classList.add('skracen');
+      const razlika = visoko - hero.getBoundingClientRect().height, cijela = Math.round(razlika * d) / d;
+      hero.style.setProperty('--visak', (razlika - cijela).toFixed(4) + 'px'); papirY(-cijela);
+      const top = cilj == null ? prije - cijela : cilj === 'traka' ? scrollY + p.getBoundingClientRect().top - vrh.offsetHeight : cilj;
+      scrollTo({ top, behavior: 'instant' });
+      if (cilj == null) { const pomak = prije - scrollY; hero.style.setProperty('--visak', (razlika - pomak).toFixed(4) + 'px'); papirY(-pomak); } /* pregledač zaokruži skrol, pa visina prati ono što je stvarno pomjereno */
+    });
+  }
+  const produzi = () => bezSidra(() => { const y = scrollY; /* pročitano prije promjene, da ne traži novi raspored */ hero.classList.remove('skracen'); hero.style.removeProperty('--visak'); papirY(0); if (y) scrollTo({ top: 0, behavior: 'instant' }); });
+
+  /* ---------- prelazi između stanja ---------- */
+  function okoncaj(odmah) {
+    cancelAnimationFrame(zakazan); stanje = 'ZAVRSENO'; radi = false; if (ogradaKadra) { gl.deleteSync(ogradaKadra); ogradaKadra = null; }
+    natrag = false; sleti(true); najnize = Math.max(najnize, scrollY); if (odmah) prikaziPocetak();
+    if (stupanj < SVI) { uvod = uvodSunca = 9; zakazan = requestAnimationFrame(spremi); }
+    miruj();
+  }
+  /* ko je sišao prije nego što je scena spremna: ostatak se spremi u pozadini, bez crtanja priče */
+  function spremi() {
+    if (stanje !== 'ZAVRSENO' || stupanj === SVI) return;
+    try { pripremi(); if (spremno && !imaSliku()) snimi(); } catch (e) { return odustani(e); }
+    zakazan = requestAnimationFrame(spremi);
+  }
+  /* slika već stoji preko cijelog ekrana, pa se posao podijeli na tri kadra: visina, platno, prvi živi kadar. Na sporom telefonu bi odjednom bio predug */
+  let ulazak = 0;
+  function naPocetak() {
+    if (ulazak) return;
+    clearTimeout(tajmer); clearTimeout(tajmerSlike); vodi = false; prikaziPocetak(); produzi();
+    ulazak = requestAnimationFrame(() => { faza = 0; nova = false; mjere(); ulazak = requestAnimationFrame(ozivi); });
+  }
+  function ozivi() {
+    ulazak = 0; clearTimeout(tajmer); cancelAnimationFrame(zakazan); odlazak = stigao = false; najnize = 0;
+    stanje = 'POCETAK'; q = qc = 0; mirno(); if (ceka < 1e6) ceka = Math.max(ceka, 22);
+    sleti(!spremno); kadar(0); /* prvi živi kadar je isti kao slika, pa se zamijene bez treptaja */
+    hero.classList.remove('pocetni'); platno.classList.remove('odmah'); pocetni = false; radi = false; kreni();
+    if (cekaSlozi) { cekaSlozi = false; odvrti(); }
+  }
+  /* skrol je stao tek kad 150 ms nema pomaka, prst nije na ekranu i položaj je isti dva kadra zaredom */
+  function miruj() {
+    clearTimeout(tajmer); tajmer = setTimeout(() => {
+      const y = scrollY; if (stanje !== 'ZAVRSENO' || prst) return;
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (stanje !== 'ZAVRSENO' || prst || odlazak) return; if (Math.abs(scrollY - y) > 0.5) miruj(); else smiri(); }));
+    }, 150);
+  }
+  function smiri() {
+    const b = hero.getBoundingClientRect().bottom, kratak = hero.classList.contains('skracen');
+    if (!kratak && pocetni && b >= SH - 1) { scrollTo({ top: 0, behavior: 'instant' }); return naPocetak(); } /* slika već stoji preko cijelog ekrana: prelaz na vrh se ne vidi */
+    if (!kratak && (pocetni || b <= vrh.offsetHeight + 1)) { prikaziPocetak(); skrati(); }
+    if (hero.classList.contains('skracen') && b > SH / 2) { vodi = true; scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }); }
+  }
+  function naSkrolu() {
+    if (ulazak) return; if (stanje !== 'ZAVRSENO') return kreni();
+    const y = scrollY; najnize = Math.max(najnize, y); if (y > 1) odlazak = false;
+    if (!pocetni && (najnize - y > 2 || hero.getBoundingClientRect().bottom <= vrh.offsetHeight + 1)) prikaziPocetak(); else zaglavlje();
+    if (y <= 1 && !odlazak) naPocetak(); else miruj();
+  }
+  const prekiniVodjenje = () => { if (!vodi) return; vodi = cekaSlozi = false; scrollTo({ top: scrollY, behavior: 'instant' }); miruj(); };
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((d) => addEventListener(d, prekiniVodjenje, { passive: true }));
+  ['touchstart', 'touchend', 'touchcancel'].forEach((d) => addEventListener(d, (e) => { prst = e.touches.length > 0; if (!prst && stanje === 'ZAVRSENO') miruj(); }, { passive: true }));
+
+  /* linkovi preskaču priču: hero se prvo skrati, pa pregledač ide pravo na odjeljak */
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href^="#"]'); if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || stanje === 'BEZ') return;
+    const c = document.getElementById(a.hash.slice(1)), b = hero.getBoundingClientRect().bottom; if (!c || c === hero || b <= vrh.offsetHeight + 1) return;
+    if (hero.classList.contains('skracen')) return;
+    const saVrha = pocetni ? b >= SH - 1 : q < 0.3; odlazak = true; cancelAnimationFrame(ulazak); ulazak = 0; if (stanje !== 'ZAVRSENO') okoncaj(true); else prikaziPocetak();
+    skrati(saVrha ? 0 : 'traka'); zaglavlje(); clearTimeout(tajmer); setTimeout(() => { if (!odlazak) return; odlazak = false; if (stanje === 'ZAVRSENO') naSkrolu(); }, 900);
+  });
 
   /* ---------- ruke ---------- */
   scena.addEventListener('pointermove', (e) => {
@@ -1023,6 +1152,10 @@ void main(){
   /* "Složi roll": sam odvrti priču do trake, a svaki dodir, točkić ili tipka ga prekida */
   const slozi = $('#slozi');
   if (slozi) slozi.onclick = () => {
+    if (stanje !== 'ZAVRSENO') return odvrti();
+    cekaSlozi = true; if (hero.getBoundingClientRect().bottom >= SH - 1) { scrollTo({ top: 0, behavior: 'instant' }); naPocetak(); } else { vodi = true; scrollTo({ top: 0, behavior: 'smooth' }); }
+  };
+  function odvrti() {
     const od = scrollY, cilj = Math.max($('#ponuda').getBoundingClientRect().top + od - vrh.offsetHeight, skrolZa(KRAJ + LET + 0.02)), dogadjaji = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
     let ide = true, t0 = performance.now(), prosli = t0; const prekini = () => { ide = false; dogadjaji.forEach((d) => removeEventListener(d, prekini)); };
     dogadjaji.forEach((d) => addEventListener(d, prekini, { passive: true }));
@@ -1032,18 +1165,35 @@ void main(){
       prosli = t; const p = ogr((t - t0) / 13000); scrollTo({ top: od + (cilj - od) * lin(p, mek(p), 0.45), behavior: 'instant' }); if (p < 1) requestAnimationFrame(korak); else prekini();
     };
     requestAnimationFrame(korak);
-  };
+  }
 
-  platno.addEventListener('webglcontextlost', () => { cancelAnimationFrame(zakazan); radi = true; sleti(true); bezScene(); });
-  addEventListener('scroll', () => { if (!radi) { qc = mjesto(); if (!gotovo(performance.now())) kreni(); } }, { passive: true });
-  addEventListener('resize', () => { if (hero.classList.contains('bez-3d')) return; mjere(); kreni(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !hero.classList.contains('bez-3d')) { radi = false; kreni(); } });
-  mjere(); q = qc = mjesto(); if (q > 0.05) uvod = uvodSunca = 9;
-  kreni();
+  platno.addEventListener('webglcontextlost', () => { if (stanje !== 'BEZ') odustani(); });
+  addEventListener('scroll', naSkrolu, { passive: true });
+  addEventListener('resize', () => {
+    if (stanje === 'BEZ') return; if (stanje !== 'ZAVRSENO') { mjere(); return kreni(); }
+    const w = W, sh = SH, h = H; mjere(); if (w === W && sh === SH && h === H) return; /* samo adresna traka */
+    if (pocetni) { uMiru(rasporedi); zaglavlje(); }
+    clearTimeout(tajmerSlike); tajmerSlike = setTimeout(() => { if (stanje === 'ZAVRSENO' && !imaSliku()) snimi(); }, 200); miruj(); /* okrenut telefon: jedan kadar za novu sliku, bez petlje */
+  });
+  /* skraćen hero se pamti samo za osvježavanje i povratak na stranicu, da vraćeni skrol padne na isto mjesto */
+  const PAMTI = 'kimono-hero-skracen', zapamti = () => { try { sessionStorage.setItem(PAMTI, hero.classList.contains('skracen') ? String(scrollY) : ''); } catch (e) { /* privatni prozor */ } };
+  addEventListener('pagehide', zapamti);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return zapamti(); if (stanje !== 'ZAVRSENO' && stanje !== 'BEZ') { radi = false; kreni(); } });
+  let nastavak = ''; try { if (/reload|back_forward/.test((performance.getEntriesByType('navigation')[0] || {}).type)) nastavak = sessionStorage.getItem(PAMTI) || ''; } catch (e) { /* bez pamćenja */ }
+  mjere();
+  if (nastavak) {
+    let dirnuto = false; ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((d) => addEventListener(d, () => { dirnuto = true; }, { passive: true, once: true }));
+    odlazak = true; skrati(+nastavak); okoncaj(true);
+    const provjeri = () => setTimeout(() => { if (stanje !== 'ZAVRSENO') return; if (!dirnuto) scrollTo({ top: +nastavak, behavior: 'instant' }); odlazak = false; naSkrolu(); }, 60); /* visina stranice je konačna tek kad se sve učita */
+    if (document.readyState === 'complete') provjeri(); else addEventListener('load', provjeri, { once: true });
+  } else {
+    q = qc = mjesto(); if (q > 0.05) uvod = uvodSunca = 9;
+    if (q > KRAJ + LET - 0.01) okoncaj(true); else kreni();
+  }
 
   /* za provjere iz alata */
   window.KIMONO = Object.assign(window.KIMONO || {}, { hero: {
     KRAJ, skrol: skrolZa, skoci(x, t = 9) { q = qc = x; uvod = uvodSunca = t; kadar(0); }, stani() { radi = true; }, gustoca(x) { gust[0] = gust[1] = x; ceka = 1e9; mjere(); },
-    stanje: () => ({ stedi, zrna: NZ, q, sletio, spremno: stupanj === SVI, dio: stupanj, trajalo, sve, gust: gust.map((x) => +x.toFixed(2)) }),
+    stanje: () => ({ stanje, skracen: hero.classList.contains('skracen'), slika: imaSliku(), stedi, zrna: NZ, q, sletio, spremno: stupanj === SVI, dio: stupanj, trajalo, sve, gust: gust.map((x) => +x.toFixed(2)) }),
   } });
 })();
